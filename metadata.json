@@ -2,5 +2,4 @@
   "name": "Телефон",
   "description": "Открытое (FOSS) приватное приложение Телефон (Dialer) в стиле Material You без телеметрии и сторонних SDK.",
   "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
