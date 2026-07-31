@@ -1,0 +1,549 @@
+package com.example.ui.components
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.CallMade
+import androidx.compose.material.icons.automirrored.rounded.CallReceived
+import androidx.compose.material.icons.rounded.CallMissed
+import androidx.compose.material.icons.rounded.ChatBubble
+import androidx.compose.material.icons.rounded.FormatListBulleted
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Phone
+import androidx.compose.material.icons.rounded.PhoneDisabled
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import com.example.model.RecentCall
+import com.example.ui.theme.DialerGreen
+import com.example.ui.theme.DialerRed
+import com.example.ui.theme.LightBackground
+import com.example.ui.theme.PureBlackBackground
+
+@Composable
+fun RecentsScreen(
+  recents: List<RecentCall>,
+  onCallClick: (number: String, name: String?, photoUri: String?) -> Unit,
+  onRequestPermissions: () -> Unit,
+  onRefresh: () -> Unit,
+  modifier: Modifier = Modifier
+) {
+  val context = LocalContext.current
+  val isDark = isSystemInDarkTheme()
+  var expandedCallId by remember { mutableStateOf<Long?>(null) }
+
+  val hasCallLogPermission = remember(context) {
+    ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALL_LOG) == PackageManager.PERMISSION_GRANTED
+  }
+
+  val groupedRecents = remember(recents) {
+    recents.groupBy { it.dateGroup }
+  }
+
+  val screenBg = if (isDark) PureBlackBackground else LightBackground
+  val cardBg = if (isDark) Color(0xFF161618) else Color.White
+  val dividerColor = if (isDark) Color(0xFF26262C) else Color(0xFFE5E5EA)
+
+  Column(
+    modifier = modifier
+      .fillMaxSize()
+      .background(screenBg)
+  ) {
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(start = 24.dp, end = 12.dp, top = 8.dp, bottom = 12.dp),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically
+    ) {
+      Text(
+        text = "Телефон",
+        color = MaterialTheme.colorScheme.onBackground,
+        fontSize = 30.sp,
+        fontWeight = FontWeight.Bold
+      )
+
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = { }) {
+          Icon(
+            imageVector = Icons.Rounded.Tune,
+            contentDescription = "Фильтр",
+            tint = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.size(22.dp)
+          )
+        }
+
+        IconButton(onClick = { }) {
+          Icon(
+            imageVector = Icons.Rounded.Search,
+            contentDescription = "Поиск",
+            tint = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.size(24.dp)
+          )
+        }
+
+        IconButton(onClick = { }) {
+          Icon(
+            imageVector = Icons.Rounded.MoreVert,
+            contentDescription = "Опции",
+            tint = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.size(24.dp)
+          )
+        }
+      }
+    }
+
+    when {
+      !hasCallLogPermission -> {
+        PermissionRequestState(
+          onRequestPermissions = onRequestPermissions,
+          modifier = Modifier
+            .fillMaxWidth()
+            .weight(1f)
+        )
+      }
+      recents.isEmpty() -> {
+        EmptyRecentsState(
+          onRefresh = onRefresh,
+          modifier = Modifier
+            .fillMaxWidth()
+            .weight(1f)
+        )
+      }
+      else -> {
+        LazyColumn(
+          modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp),
+          verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+          groupedRecents.forEach { (dateGroup, callsInGroup) ->
+            item(key = "header_$dateGroup") {
+              Text(
+                text = dateGroup,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.padding(start = 8.dp, top = 8.dp, bottom = 6.dp)
+              )
+            }
+
+            item(key = "card_$dateGroup") {
+              Column(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .clip(RoundedCornerShape(22.dp))
+                  .background(cardBg)
+                  .animateContentSize(
+                    animationSpec = spring(
+                      dampingRatio = Spring.DampingRatioNoBouncy,
+                      stiffness = Spring.StiffnessLow
+                    )
+                  )
+              ) {
+                callsInGroup.forEachIndexed { index, call ->
+                  val isExpanded = expandedCallId == call.id
+
+                  RecentCallRow(
+                    call = call,
+                    isExpanded = isExpanded,
+                    onRowClick = {
+                      expandedCallId = if (isExpanded) null else call.id
+                    },
+                    onCallClick = { onCallClick(call.number, call.name, call.photoUri) },
+                    onSmsClick = {
+                      val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:${call.number}"))
+                      context.startActivity(intent)
+                    }
+                  )
+
+                  if (index < callsInGroup.size - 1 && !isExpanded && expandedCallId != callsInGroup.getOrNull(index + 1)?.id) {
+                    HorizontalDivider(
+                      color = dividerColor,
+                      thickness = 0.8.dp,
+                      modifier = Modifier.padding(horizontal = 16.dp)
+                    )
+                  }
+                }
+              }
+            }
+          }
+
+          item {
+            Spacer(modifier = Modifier.height(110.dp))
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun PermissionRequestState(
+  onRequestPermissions: () -> Unit,
+  modifier: Modifier = Modifier
+) {
+  Column(
+    modifier = modifier.padding(24.dp),
+    horizontalAlignment = Alignment.CenterHorizontally,
+    verticalArrangement = Arrangement.Center
+  ) {
+    Box(
+      modifier = Modifier
+        .size(80.dp)
+        .clip(CircleShape)
+        .background(DialerGreen.copy(alpha = 0.15f)),
+      contentAlignment = Alignment.Center
+    ) {
+      Icon(
+        imageVector = Icons.Rounded.Lock,
+        contentDescription = null,
+        tint = DialerGreen,
+        modifier = Modifier.size(38.dp)
+      )
+    }
+
+    Spacer(modifier = Modifier.height(18.dp))
+
+    Text(
+      text = "Нужен доступ к звонкам",
+      color = MaterialTheme.colorScheme.onBackground,
+      fontSize = 20.sp,
+      fontWeight = FontWeight.Bold,
+      textAlign = TextAlign.Center
+    )
+
+    Spacer(modifier = Modifier.height(8.dp))
+
+    Text(
+      text = "Разрешите доступ к журналу вызовов, чтобы приложение отобразило историю звонков с вашего устройства.",
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+      fontSize = 14.sp,
+      textAlign = TextAlign.Center,
+      lineHeight = 20.sp
+    )
+
+    Spacer(modifier = Modifier.height(24.dp))
+
+    Button(
+      onClick = onRequestPermissions,
+      shape = RoundedCornerShape(24.dp),
+      colors = ButtonDefaults.buttonColors(containerColor = DialerGreen)
+    ) {
+      Text(
+        text = "Предоставить доступ",
+        color = Color.White,
+        fontSize = 15.sp,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+      )
+    }
+  }
+}
+
+@Composable
+private fun EmptyRecentsState(
+  onRefresh: () -> Unit,
+  modifier: Modifier = Modifier
+) {
+  val isDark = isSystemInDarkTheme()
+  val iconBg = if (isDark) Color(0xFF25252A) else Color(0xFFE5E5EA)
+
+  Column(
+    modifier = modifier.padding(24.dp),
+    horizontalAlignment = Alignment.CenterHorizontally,
+    verticalArrangement = Arrangement.Center
+  ) {
+    Box(
+      modifier = Modifier
+        .size(80.dp)
+        .clip(CircleShape)
+        .background(iconBg),
+      contentAlignment = Alignment.Center
+    ) {
+      Icon(
+        imageVector = Icons.Rounded.PhoneDisabled,
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.size(36.dp)
+      )
+    }
+
+    Spacer(modifier = Modifier.height(16.dp))
+
+    Text(
+      text = "Журнал вызовов пуст",
+      color = MaterialTheme.colorScheme.onBackground,
+      fontSize = 18.sp,
+      fontWeight = FontWeight.SemiBold,
+      textAlign = TextAlign.Center
+    )
+
+    Spacer(modifier = Modifier.height(6.dp))
+
+    Text(
+      text = "В системной истории вызовов устройства нет записей.",
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+      fontSize = 14.sp,
+      textAlign = TextAlign.Center
+    )
+
+    Spacer(modifier = Modifier.height(20.dp))
+
+    Button(
+      onClick = onRefresh,
+      shape = RoundedCornerShape(24.dp),
+      colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)
+    ) {
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(
+          imageVector = Icons.Rounded.Refresh,
+          contentDescription = null,
+          tint = MaterialTheme.colorScheme.onSecondary,
+          modifier = Modifier.size(18.dp)
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(text = "Обновить", color = MaterialTheme.colorScheme.onSecondary, fontSize = 14.sp)
+      }
+    }
+  }
+}
+
+@Composable
+private fun RecentCallRow(
+  call: RecentCall,
+  isExpanded: Boolean,
+  onRowClick: () -> Unit,
+  onCallClick: () -> Unit,
+  onSmsClick: () -> Unit,
+  modifier: Modifier = Modifier
+) {
+  val isDark = isSystemInDarkTheme()
+
+  val arrowIcon = when {
+    call.isMissed -> Icons.Rounded.CallMissed
+    call.isIncoming -> Icons.AutoMirrored.Rounded.CallReceived
+    else -> Icons.AutoMirrored.Rounded.CallMade
+  }
+
+  val arrowTint = when {
+    call.isMissed -> DialerRed
+    call.isIncoming -> MaterialTheme.colorScheme.onSurfaceVariant
+    else -> DialerGreen
+  }
+
+  val buttonBg = if (isDark) Color(0xFF2A2A30) else Color(0xFFF2F2F7)
+
+  Column(
+    modifier = modifier
+      .fillMaxWidth()
+      .clickable(
+        interactionSource = remember { MutableInteractionSource() },
+        indication = androidx.compose.material3.ripple(color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.1f)),
+        onClick = onRowClick
+      )
+      .padding(horizontal = 18.dp, vertical = 14.dp)
+  ) {
+    if (!isExpanded) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        Icon(
+          imageVector = arrowIcon,
+          contentDescription = null,
+          tint = arrowTint,
+          modifier = Modifier.size(18.dp)
+        )
+
+        Spacer(modifier = Modifier.width(14.dp))
+
+        Text(
+          text = call.displayName,
+          color = if (call.isMissed) DialerRed else MaterialTheme.colorScheme.onBackground,
+          fontSize = 16.sp,
+          fontWeight = FontWeight.Medium,
+          modifier = Modifier.weight(1f)
+        )
+
+        Text(
+          text = call.time,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          fontSize = 13.sp
+        )
+      }
+    } else {
+      Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.Top
+        ) {
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = call.displayName,
+              color = MaterialTheme.colorScheme.onBackground,
+              fontSize = 22.sp,
+              fontWeight = FontWeight.Bold
+            )
+
+            Spacer(modifier = Modifier.height(2.dp))
+
+            Text(
+              text = "${call.phoneType} ... ${call.number}",
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              fontSize = 13.sp
+            )
+          }
+
+          Box(
+            modifier = Modifier
+              .size(44.dp)
+              .clip(CircleShape)
+              .background(Color(0xFF4A80F6)),
+            contentAlignment = Alignment.Center
+          ) {
+            Text(
+              text = call.initial,
+              color = Color.White,
+              fontSize = 20.sp,
+              fontWeight = FontWeight.Bold
+            )
+          }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        Row(
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          Icon(
+            imageVector = arrowIcon,
+            contentDescription = null,
+            tint = arrowTint,
+            modifier = Modifier.size(16.dp)
+          )
+
+          Spacer(modifier = Modifier.width(8.dp))
+
+          Text(
+            text = call.callTypeDetails,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 13.sp
+          )
+        }
+
+        Text(
+          text = call.time,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          fontSize = 12.sp,
+          modifier = Modifier.padding(start = 24.dp, top = 2.dp)
+        )
+
+        Spacer(modifier = Modifier.height(18.dp))
+
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp),
+          horizontalArrangement = Arrangement.SpaceEvenly,
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          Box(
+            modifier = Modifier
+              .size(48.dp)
+              .clip(CircleShape)
+              .background(buttonBg)
+              .clickable(onClick = onCallClick),
+            contentAlignment = Alignment.Center
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.Phone,
+              contentDescription = "Вызов",
+              tint = DialerGreen,
+              modifier = Modifier.size(22.dp)
+            )
+          }
+
+          Box(
+            modifier = Modifier
+              .size(48.dp)
+              .clip(CircleShape)
+              .background(buttonBg)
+              .clickable(onClick = onSmsClick),
+            contentAlignment = Alignment.Center
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.ChatBubble,
+              contentDescription = "Сообщение",
+              tint = Color(0xFF2A7FF6),
+              modifier = Modifier.size(20.dp)
+            )
+          }
+
+          Box(
+            modifier = Modifier
+              .size(48.dp)
+              .clip(CircleShape)
+              .background(buttonBg)
+              .clickable { },
+            contentAlignment = Alignment.Center
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.FormatListBulleted,
+              contentDescription = "Информация",
+              tint = MaterialTheme.colorScheme.onBackground,
+              modifier = Modifier.size(20.dp)
+            )
+          }
+        }
+      }
+    }
+  }
+}

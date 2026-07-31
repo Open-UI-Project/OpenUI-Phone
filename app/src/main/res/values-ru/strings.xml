@@ -1,0 +1,23 @@
+<resources>
+    <string name="app_name">Телефон</string>
+    <string name="tab_keypad">Набор</string>
+    <string name="tab_recents">Последние</string>
+    <string name="tab_contacts">Контакты</string>
+    <string name="send_sms">Отправить СМС</string>
+    <string name="erase">Стереть</string>
+    <string name="call">Вызов</string>
+    <string name="search_contacts">Поиск контактов...</string>
+    <string name="favorites">Избранное</string>
+    <string name="all_contacts">Все контакты</string>
+    <string name="no_contacts">Контакты не найдены</string>
+    <string name="recents_history">Журнал вызовов</string>
+    <string name="no_recent_calls">История звонков пуста</string>
+    <string name="incoming_call">Входящий</string>
+    <string name="outgoing_call">Исходящий</string>
+    <string name="missed_call">Пропущенный</string>
+    <string name="calling">Вызов…</string>
+    <string name="end_call">Завершить вызов</string>
+    <string name="add_to_contacts">Добавить в контакты</string>
+    <string name="unknown_number">Неизвестный номер</string>
+    <string name="voicemail">Голосовая почта</string>
+</resources>
