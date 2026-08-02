@@ -3,8 +3,9 @@ package com.example.ui.components
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.provider.ContactsContract
 import android.net.Uri
+import android.provider.ContactsContract
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
@@ -28,7 +29,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -38,7 +38,6 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Contacts
 import androidx.compose.material.icons.rounded.FormatListBulleted
 import androidx.compose.material.icons.rounded.Group
-import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Phone
@@ -69,11 +68,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.example.R
 import com.example.model.ContactItem
 import com.example.ui.theme.DialerGreen
 import com.example.ui.theme.LightBackground
@@ -132,6 +133,11 @@ fun ContactsScreen(
   val dividerColor = if (isDark) Color(0xFF292930) else Color(0xFFE5E5EA)
   val textMuted = if (isDark) Color(0xFF8E8E93) else Color(0xFF6E6E73)
 
+  BackHandler(enabled = isSearchVisible) {
+    isSearchVisible = false
+    searchQuery = ""
+  }
+
   Column(
     modifier = modifier
       .fillMaxSize()
@@ -143,11 +149,11 @@ fun ContactsScreen(
     Row(
       modifier = Modifier
         .fillMaxWidth()
-        .padding(top = 12.dp, bottom = 12.dp),
+        .padding(top = 16.dp, bottom = 12.dp),
       verticalAlignment = Alignment.CenterVertically
     ) {
       Text(
-        text = "Телефон",
+        text = stringResource(R.string.app_name),
         color = MaterialTheme.colorScheme.onBackground,
         fontSize = 26.sp,
         fontWeight = FontWeight.Bold,
@@ -165,7 +171,7 @@ fun ContactsScreen(
       ) {
         Icon(
           imageVector = Icons.Rounded.Add,
-          contentDescription = "Добавить контакт",
+          contentDescription = stringResource(R.string.add_contact),
           tint = MaterialTheme.colorScheme.onBackground,
           modifier = Modifier.size(26.dp)
         )
@@ -175,7 +181,7 @@ fun ContactsScreen(
       IconButton(onClick = { isSearchVisible = !isSearchVisible }) {
         Icon(
           imageVector = Icons.Rounded.Search,
-          contentDescription = "Поиск",
+          contentDescription = stringResource(R.string.search),
           tint = MaterialTheme.colorScheme.onBackground,
           modifier = Modifier.size(24.dp)
         )
@@ -186,7 +192,7 @@ fun ContactsScreen(
         IconButton(onClick = { isMenuExpanded = true }) {
           Icon(
             imageVector = Icons.Rounded.MoreVert,
-            contentDescription = "Ещё",
+            contentDescription = stringResource(R.string.menu_more),
             tint = MaterialTheme.colorScheme.onBackground,
             modifier = Modifier.size(24.dp)
           )
@@ -198,21 +204,21 @@ fun ContactsScreen(
           modifier = Modifier.background(MaterialTheme.colorScheme.surface)
         ) {
           DropdownMenuItem(
-            text = { Text("Обновить список", color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp) },
+            text = { Text(stringResource(R.string.menu_refresh), color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp) },
             onClick = {
               isMenuExpanded = false
               onRefresh()
             }
           )
           DropdownMenuItem(
-            text = { Text("Сделать приложением по умолчанию", color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp) },
+            text = { Text(stringResource(R.string.menu_set_default), color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp) },
             onClick = {
               isMenuExpanded = false
               onRequestDefaultDialer()
             }
           )
           DropdownMenuItem(
-            text = { Text("О программе", color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp) },
+            text = { Text(stringResource(R.string.menu_about), color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp) },
             onClick = {
               isMenuExpanded = false
               showAboutDialog = true
@@ -237,18 +243,18 @@ fun ContactsScreen(
       OutlinedTextField(
         value = searchQuery,
         onValueChange = { searchQuery = it },
-        placeholder = { Text("Поиск контактов...", color = textMuted, fontSize = 14.sp) },
+        placeholder = { Text(stringResource(R.string.search_contacts), color = textMuted, fontSize = 14.sp) },
         leadingIcon = {
           Icon(
             imageVector = Icons.Rounded.Search,
-            contentDescription = "Поиск",
+            contentDescription = stringResource(R.string.search),
             tint = textMuted
           )
         },
         trailingIcon = {
           if (searchQuery.isNotEmpty()) {
             IconButton(onClick = { searchQuery = "" }) {
-              Icon(imageVector = Icons.Rounded.Close, contentDescription = "Очистить", tint = textMuted)
+              Icon(imageVector = Icons.Rounded.Close, contentDescription = stringResource(R.string.clear), tint = textMuted)
             }
           }
         },
@@ -296,7 +302,7 @@ fun ContactsScreen(
           Spacer(modifier = Modifier.height(16.dp))
 
           Text(
-            text = "Нужен доступ к контактам",
+            text = stringResource(R.string.access_contacts_needed),
             color = MaterialTheme.colorScheme.onBackground,
             fontSize = 18.sp,
             fontWeight = FontWeight.Bold,
@@ -306,7 +312,7 @@ fun ContactsScreen(
           Spacer(modifier = Modifier.height(8.dp))
 
           Text(
-            text = "Предоставьте разрешение, чтобы приложение отобразило вашу телефонную книгу.",
+            text = stringResource(R.string.access_contacts_desc),
             color = textMuted,
             fontSize = 14.sp,
             textAlign = TextAlign.Center
@@ -320,7 +326,7 @@ fun ContactsScreen(
             colors = ButtonDefaults.buttonColors(containerColor = DialerGreen)
           ) {
             Text(
-              text = "Предоставить доступ",
+              text = stringResource(R.string.grant_access),
               color = Color.White,
               fontSize = 14.sp,
               fontWeight = FontWeight.SemiBold
@@ -347,7 +353,7 @@ fun ContactsScreen(
           Spacer(modifier = Modifier.height(12.dp))
 
           Text(
-            text = if (searchQuery.isBlank()) "Контакты не найдены" else "Ничего не найдено",
+            text = if (searchQuery.isBlank()) stringResource(R.string.no_contacts) else stringResource(R.string.no_results),
             color = MaterialTheme.colorScheme.onBackground,
             fontSize = 16.sp,
             fontWeight = FontWeight.Medium
@@ -363,7 +369,7 @@ fun ContactsScreen(
             Row(verticalAlignment = Alignment.CenterVertically) {
               Icon(imageVector = Icons.Rounded.Refresh, contentDescription = null, tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(16.dp))
               Spacer(modifier = Modifier.width(6.dp))
-              Text(text = "Обновить", color = MaterialTheme.colorScheme.onBackground, fontSize = 13.sp)
+              Text(text = stringResource(R.string.menu_refresh), color = MaterialTheme.colorScheme.onBackground, fontSize = 13.sp)
             }
           }
         }
@@ -404,7 +410,7 @@ fun ContactsScreen(
                 Spacer(modifier = Modifier.width(14.dp))
 
                 Text(
-                  text = "Добавьте избранные контакты",
+                  text = stringResource(R.string.add_favorites_prompt),
                   color = MaterialTheme.colorScheme.onBackground,
                   fontSize = 15.sp,
                   fontWeight = FontWeight.Medium
@@ -413,54 +419,7 @@ fun ContactsScreen(
             }
 
             item {
-              // 2. Profile Section
-              Column {
-                Text(
-                  text = "Профиль",
-                  color = textMuted,
-                  fontSize = 13.sp,
-                  fontWeight = FontWeight.SemiBold,
-                  modifier = Modifier.padding(start = 8.dp, bottom = 6.dp, top = 4.dp)
-                )
-
-                Row(
-                  modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(cardBg)
-                    .clickable { /* Profile details */ }
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                  verticalAlignment = Alignment.CenterVertically
-                ) {
-                  Box(
-                    modifier = Modifier
-                      .size(40.dp)
-                      .clip(CircleShape)
-                      .background(getAvatarColor("Вячеслав Попов")),
-                    contentAlignment = Alignment.Center
-                  ) {
-                    Text(
-                      text = "В",
-                      color = Color.White,
-                      fontSize = 18.sp,
-                      fontWeight = FontWeight.Bold
-                    )
-                  }
-
-                  Spacer(modifier = Modifier.width(14.dp))
-
-                  Text(
-                    text = "Вячеслав Попов",
-                    color = MaterialTheme.colorScheme.onBackground,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Medium
-                  )
-                }
-              }
-            }
-
-            item {
-              // 3. Groups Card
+              // 2. Groups Card
               Row(
                 modifier = Modifier
                   .fillMaxWidth()
@@ -488,7 +447,7 @@ fun ContactsScreen(
                 Spacer(modifier = Modifier.width(14.dp))
 
                 Text(
-                  text = "Группы",
+                  text = stringResource(R.string.groups),
                   color = MaterialTheme.colorScheme.onBackground,
                   fontSize = 16.sp,
                   fontWeight = FontWeight.Medium
@@ -497,7 +456,7 @@ fun ContactsScreen(
             }
           }
 
-          // Grouped Contacts Cards (A, Б, В, Г, ...)
+          // Grouped Contacts Cards (A, B, C, ...)
           groupedContacts.forEach { (letter, contactsInGroup) ->
             item(key = "letter_header_$letter") {
               Text(
@@ -566,7 +525,7 @@ fun ContactsScreen(
         title = { Text(text = contact.name, fontWeight = FontWeight.Bold) },
         text = {
           Column {
-            Text(text = "Мобильный телефон", fontSize = 13.sp, color = textMuted)
+            Text(text = stringResource(R.string.mobile_phone), fontSize = 13.sp, color = textMuted)
             Text(text = contact.number, fontSize = 16.sp, fontWeight = FontWeight.Medium)
           }
         },
@@ -577,12 +536,12 @@ fun ContactsScreen(
               onContactClick(contact.number, contact.name, contact.photoUri)
             }
           ) {
-            Text("Позвонить", color = DialerGreen)
+            Text(stringResource(R.string.call), color = DialerGreen)
           }
         },
         dismissButton = {
           TextButton(onClick = { selectedInfoContact = null }) {
-            Text("Закрыть")
+            Text(stringResource(R.string.close))
           }
         }
       )
@@ -666,7 +625,7 @@ private fun ContactRowItem(
             Spacer(modifier = Modifier.height(2.dp))
 
             Text(
-              text = "Мобильный ... ${contact.number}",
+              text = "${stringResource(R.string.mobile)} ... ${contact.number}",
               color = MaterialTheme.colorScheme.onSurfaceVariant,
               fontSize = 13.sp
             )
@@ -708,7 +667,7 @@ private fun ContactRowItem(
           ) {
             Icon(
               imageVector = Icons.Rounded.Phone,
-              contentDescription = "Вызов",
+              contentDescription = stringResource(R.string.call),
               tint = DialerGreen,
               modifier = Modifier.size(22.dp)
             )
@@ -725,7 +684,7 @@ private fun ContactRowItem(
           ) {
             Icon(
               imageVector = Icons.Rounded.ChatBubble,
-              contentDescription = "Сообщение",
+              contentDescription = stringResource(R.string.message),
               tint = Color(0xFF2A7FF6),
               modifier = Modifier.size(20.dp)
             )
@@ -742,7 +701,7 @@ private fun ContactRowItem(
           ) {
             Icon(
               imageVector = Icons.Rounded.FormatListBulleted,
-              contentDescription = "Информация",
+              contentDescription = stringResource(R.string.info),
               tint = MaterialTheme.colorScheme.onBackground,
               modifier = Modifier.size(20.dp)
             )

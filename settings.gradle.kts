@@ -21,6 +21,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Телефон"
+rootProject.name = "open-ui-project"
 
 include(":app")

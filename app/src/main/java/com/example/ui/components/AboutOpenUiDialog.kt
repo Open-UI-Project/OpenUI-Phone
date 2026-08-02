@@ -4,7 +4,6 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -33,14 +32,12 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
@@ -50,6 +47,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -60,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.zIndex
 import com.example.R
 
 @Composable
@@ -80,7 +79,8 @@ fun AboutOpenUiDialog(
   val secondaryBg = if (isDark) Color(0xFF292932) else Color(0xFFF2F2F7)
   val textMuted = if (isDark) Color(0xFFA0A0AB) else Color(0xFF6E6E73)
   val brandBlue = Color(0xFF2979FF)
-  val brandBlueLight = Color(0xFF448AFF)
+
+  val familyPrefix = stringResource(R.string.about_app_family)
 
   Dialog(
     onDismissRequest = onDismiss,
@@ -110,20 +110,16 @@ fun AboutOpenUiDialog(
             modifier = Modifier
               .size(90.dp)
               .clip(RoundedCornerShape(24.dp))
-              .background(
-                Brush.linearGradient(
-                  colors = listOf(Color(0xFF2979FF), Color(0xFF00B0FF))
-                )
-              )
-              .padding(3.dp)
+              .shadow(elevation = 8.dp, shape = RoundedCornerShape(24.dp)),
+            contentAlignment = Alignment.Center
           ) {
             Image(
               painter = painterResource(id = R.drawable.ic_open_ui_logo),
               contentDescription = "Open UI Project Logo",
-              contentScale = ContentScale.Crop,
+              contentScale = ContentScale.Fit,
               modifier = Modifier
                 .fillMaxSize()
-                .clip(RoundedCornerShape(21.dp))
+                .clip(RoundedCornerShape(24.dp))
             )
           }
 
@@ -131,7 +127,7 @@ fun AboutOpenUiDialog(
 
           // App Name
           Text(
-            text = "Телефон",
+            text = stringResource(R.string.app_name),
             fontSize = 24.sp,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onBackground
@@ -141,7 +137,7 @@ fun AboutOpenUiDialog(
 
           // Open UI Family Clickable Subtitle
           val annotatedFamilyText = buildAnnotatedString {
-            append("Приложение из семейства ")
+            append(familyPrefix)
             pushStringAnnotation(tag = "URL", annotation = githubUrl)
             withStyle(
               style = SpanStyle(
@@ -173,7 +169,7 @@ fun AboutOpenUiDialog(
               .padding(horizontal = 12.dp, vertical = 4.dp)
           ) {
             Text(
-              text = "v1.0.0 • Open Source",
+              text = stringResource(R.string.version_badge),
               fontSize = 12.sp,
               fontWeight = FontWeight.SemiBold,
               color = brandBlue
@@ -192,8 +188,7 @@ fun AboutOpenUiDialog(
           ) {
             Column {
               Text(
-                text = "Наша цель — создать свободные, открытые и современные приложения, вдохновлённые удобством One UI, но без проприетарных ограничений.\n\n" +
-                  "Все приложения будут иметь открытый исходный код, полное отсутствие телеметрии и сбора данных, а развитие проекта будет происходить открыто, вместе с сообществом. Вы можете спокойно внести вклад в наш проект! Мы будем только счастливы этому!",
+                text = stringResource(R.string.about_mission),
                 fontSize = 14.sp,
                 lineHeight = 20.sp,
                 color = MaterialTheme.colorScheme.onBackground,
@@ -203,7 +198,7 @@ fun AboutOpenUiDialog(
               Spacer(modifier = Modifier.height(12.dp))
 
               Text(
-                text = "Open UI — свобода, открытость и удобство в одном проекте. 💙",
+                text = stringResource(R.string.about_tagline),
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Bold,
                 color = brandBlue,
@@ -221,21 +216,21 @@ fun AboutOpenUiDialog(
           ) {
             FeatureBadge(
               icon = Icons.Rounded.Code,
-              title = "Открытый код",
+              title = stringResource(R.string.open_source),
               modifier = Modifier.weight(1f),
               bg = secondaryBg,
               isDark = isDark
             )
             FeatureBadge(
               icon = Icons.Rounded.Security,
-              title = "Без слежки",
+              title = stringResource(R.string.no_tracking),
               modifier = Modifier.weight(1f),
               bg = secondaryBg,
               isDark = isDark
             )
             FeatureBadge(
               icon = Icons.Rounded.Favorite,
-              title = "Сообщество",
+              title = stringResource(R.string.community),
               modifier = Modifier.weight(1f),
               bg = secondaryBg,
               isDark = isDark
@@ -259,7 +254,7 @@ fun AboutOpenUiDialog(
               modifier = Modifier.padding(vertical = 4.dp)
             ) {
               Text(
-                text = "GitHub проекта",
+                text = stringResource(R.string.github_project),
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Bold,
                 color = Color.White
@@ -276,13 +271,13 @@ fun AboutOpenUiDialog(
 
           Spacer(modifier = Modifier.height(10.dp))
 
-          // Action Button: Close / Закрыть
+          // Action Button: Close
           TextButton(
             onClick = onDismiss,
             modifier = Modifier.fillMaxWidth()
           ) {
             Text(
-              text = "Закрыть",
+              text = stringResource(R.string.close),
               fontSize = 14.sp,
               fontWeight = FontWeight.Medium,
               color = textMuted
@@ -290,7 +285,7 @@ fun AboutOpenUiDialog(
           }
         }
 
-        // Close Icon Button (Overlayed top-right with high zIndex and clear circle touch target)
+        // Close Icon Button
         Box(
           modifier = Modifier
             .align(Alignment.TopEnd)
@@ -304,7 +299,7 @@ fun AboutOpenUiDialog(
         ) {
           Icon(
             imageVector = Icons.Rounded.Close,
-            contentDescription = "Закрыть",
+            contentDescription = stringResource(R.string.close),
             tint = textMuted,
             modifier = Modifier.size(20.dp)
           )

@@ -234,6 +234,36 @@ object InCallManager {
     }
   }
 
+  fun answerCall() {
+    try {
+      currentCall?.answer(android.telecom.VideoProfile.STATE_AUDIO_ONLY)
+    } catch (_: Exception) {}
+    _activeCall.update { current ->
+      current?.copy(state = Call.STATE_ACTIVE)
+    }
+    startDurationTimer()
+  }
+
+  fun rejectCall() {
+    try {
+      currentCall?.reject(false, null)
+    } catch (_: Exception) {
+      try {
+        currentCall?.disconnect()
+      } catch (_: Exception) {}
+    }
+    endCallState()
+  }
+
+  fun simulateIncomingCall(number: String = "+7 (999) 123-45-67", name: String? = "Алексей Смирнов") {
+    pendingName = name ?: number
+    _activeCall.value = ActiveCallState(
+      number = number,
+      name = name ?: number,
+      state = Call.STATE_RINGING
+    )
+  }
+
   fun endCall() {
     try {
       currentCall?.disconnect()

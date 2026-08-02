@@ -8,28 +8,39 @@ android {
   compileSdk { version = release(36) { minorApiLevel = 1 } }
 
   defaultConfig {
-    applicationId = "com.aistudio.dialer.fossphn"
+    applicationId = "org.openui.phone"
     minSdk = 24
     targetSdk = 36
-    versionCode = 1
-    versionName = "1.0"
+    versionCode = 2
+    versionName = "2.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 
   signingConfigs {
-    create("release") {
-      val keystorePath = System.getenv("KEYSTORE_PATH") ?: "${rootDir}/my-upload-key.jks"
-      storeFile = file(keystorePath)
-      storePassword = System.getenv("STORE_PASSWORD")
-      keyAlias = "upload"
-      keyPassword = System.getenv("KEY_PASSWORD")
+    val customKeystorePath = System.getenv("KEYSTORE_PATH")
+    val defaultReleaseFile = file("${rootDir}/release.keystore").takeIf { it.exists() }
+      ?: file("${rootDir}/release.jks").takeIf { it.exists() }
+      ?: file("${rootDir}/my-upload-key.jks").takeIf { it.exists() }
+      ?: if (customKeystorePath != null) file(customKeystorePath).takeIf { it.exists() } else null
+
+    if (defaultReleaseFile != null) {
+      create("release") {
+        storeFile = defaultReleaseFile
+        storePassword = System.getenv("STORE_PASSWORD") ?: System.getenv("KEYSTORE_PASSWORD") ?: ""
+        keyAlias = System.getenv("KEY_ALIAS") ?: "upload"
+        keyPassword = System.getenv("KEY_PASSWORD") ?: System.getenv("STORE_PASSWORD") ?: ""
+      }
     }
-    create("debugConfig") {
-      storeFile = file("${rootDir}/debug.keystore")
-      storePassword = "android"
-      keyAlias = "androiddebugkey"
-      keyPassword = "android"
+
+    val debugKeystoreFile = file("${rootDir}/debug.keystore").takeIf { it.exists() }
+    if (debugKeystoreFile != null) {
+      create("debugConfig") {
+        storeFile = debugKeystoreFile
+        storePassword = "android"
+        keyAlias = "androiddebugkey"
+        keyPassword = "android"
+      }
     }
   }
 
@@ -38,9 +49,22 @@ android {
       isCrunchPngs = false
       isMinifyEnabled = false
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-      signingConfig = signingConfigs.getByName("release")
+
+      val releaseConfig = signingConfigs.findByName("release")
+      val debugConfig = signingConfigs.findByName("debugConfig")
+      when {
+        releaseConfig != null -> signingConfig = releaseConfig
+        debugConfig != null -> signingConfig = debugConfig
+        else -> {
+          // Builds unsigned release APK if no keystore file is found
+        }
+      }
     }
-    debug { signingConfig = signingConfigs.getByName("debugConfig") }
+    debug {
+      signingConfigs.findByName("debugConfig")?.let {
+        signingConfig = it
+      }
+    }
   }
   compileOptions {
     sourceCompatibility = JavaVersion.VERSION_11

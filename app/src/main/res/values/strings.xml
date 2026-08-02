@@ -6,18 +6,85 @@
     <string name="send_sms">Send SMS</string>
     <string name="erase">Erase</string>
     <string name="call">Call</string>
+    <string name="search">Search</string>
     <string name="search_contacts">Search contacts...</string>
+    <string name="search_recents">Search call history...</string>
     <string name="favorites">Favorites</string>
+    <string name="add_favorites_prompt">Add favorite contacts</string>
     <string name="all_contacts">All Contacts</string>
     <string name="no_contacts">No contacts found</string>
+    <string name="no_results">No results found</string>
     <string name="recents_history">Call History</string>
-    <string name="no_recent_calls">No recent calls</string>
+    <string name="no_recent_calls">Call history is empty</string>
+    <string name="no_recent_calls_sub">There are no entries in the system call history.</string>
     <string name="incoming_call">Incoming</string>
     <string name="outgoing_call">Outgoing</string>
     <string name="missed_call">Missed</string>
     <string name="calling">Calling…</string>
     <string name="end_call">End call</string>
     <string name="add_to_contacts">Add to contacts</string>
+    <string name="create_contact">Create contact</string>
     <string name="unknown_number">Unknown number</string>
     <string name="voicemail">Voicemail</string>
+
+    <!-- Menus & Options -->
+    <string name="menu_set_default">Set as default app</string>
+    <string name="menu_about">About</string>
+    <string name="menu_refresh">Refresh</string>
+    <string name="menu_more">More options</string>
+    <string name="add_contact">Add contact</string>
+    <string name="filter">Filter</string>
+    <string name="clear">Clear</string>
+
+    <!-- Permissions -->
+    <string name="access_call_logs_needed">Call log access required</string>
+    <string name="access_call_logs_desc">Grant access to the call log so the app can display your call history.</string>
+    <string name="access_contacts_needed">Contacts access required</string>
+    <string name="access_contacts_desc">Grant permission so the app can display your phone book.</string>
+    <string name="grant_access">Grant access</string>
+
+    <!-- Profile & Groups & Info -->
+    <string name="profile">Profile</string>
+    <string name="groups">Groups</string>
+    <string name="mobile_phone">Mobile phone</string>
+    <string name="mobile">Mobile</string>
+    <string name="close">Close</string>
+    <string name="info">Information</string>
+    <string name="message">Message</string>
+
+    <!-- About Dialog -->
+    <string name="about_app_family">An application from the </string>
+    <string name="about_mission">Our goal is to create free, open, and modern apps inspired by the convenience of One UI, but without proprietary restrictions.\n\nAll apps are open source, completely free of telemetry and data collection, and developed transparently together with the community. You are welcome to contribute!</string>
+    <string name="about_tagline">Open UI — freedom, openness, and convenience in one project. 💙</string>
+    <string name="open_source">Open Source</string>
+    <string name="no_tracking">No tracking</string>
+    <string name="community">Community</string>
+    <string name="github_project">Project GitHub</string>
+    <string name="version_badge">v2.0 • Open Source</string>
+
+    <!-- Toasts & System -->
+    <string name="app_already_default">App is already the default dialer</string>
+    <string name="app_set_default_success">App set as default dialer</string>
+
+    <!-- In-Call & Active Call -->
+    <string name="mute">Mute</string>
+    <string name="unmute">Unmute</string>
+    <string name="speaker">Speaker</string>
+    <string name="bluetooth">Bluetooth</string>
+    <string name="hold">Hold</string>
+    <string name="keypad">Keypad</string>
+    <string name="active_call">Active call</string>
+    <string name="call_ended">Call ended</string>
+    <string name="add_call">Add call</string>
+    <string name="mic_on">Turn on mic</string>
+    <string name="mic_off">Turn off mic</string>
+    <string name="more">More</string>
+    <string name="call_options">Call options</string>
+    <string name="view_contact">View contact</string>
+    <string name="send_message">Send message</string>
+    <string name="audio_source">Audio source</string>
+    <string name="earpiece">Earpiece</string>
+    <string name="speakerphone">Speakerphone</string>
+    <string name="hide">Hide</string>
+    <string name="private_call">Private call</string>
 </resources>

@@ -1,10 +1,8 @@
 package com.example.ui.screen
 
-import android.content.Context
+import androidx.activity.compose.BackHandler
 import android.content.Intent
 import android.graphics.BitmapFactory
-import android.media.AudioManager
-import android.media.ToneGenerator
 import android.net.Uri
 import android.telecom.Call
 import android.telecom.CallAudioState
@@ -32,12 +30,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.CallEnd
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Dialpad
 import androidx.compose.material.icons.rounded.Headset
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.MoreVert
@@ -52,11 +49,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -73,13 +68,17 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.service.ActiveCallState
+import androidx.compose.ui.zIndex
+import com.example.R
 import com.example.service.InCallManager
+import com.example.ui.components.FloatingCallBanner
+import com.example.ui.components.IncomingCallFullScreen
 import com.example.ui.theme.DialerGreen
 import com.example.ui.theme.DialerRed
 import java.util.Locale
@@ -87,6 +86,8 @@ import java.util.Locale
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ActiveCallScreen(
+  isMinimized: Boolean = false,
+  onMinimizeChange: (Boolean) -> Unit = {},
   modifier: Modifier = Modifier
 ) {
   val activeCall by InCallManager.activeCall.collectAsState()
@@ -95,6 +96,56 @@ fun ActiveCallScreen(
   if (activeCall == null) return
 
   val call = activeCall!!
+
+  BackHandler(enabled = !isMinimized) {
+    onMinimizeChange(true)
+  }
+
+  // Handle Incoming Call State
+  if (call.state == Call.STATE_RINGING) {
+    if (isMinimized) {
+      Box(
+        modifier = Modifier
+          .fillMaxWidth()
+          .statusBarsPadding()
+          .padding(top = 8.dp)
+          .zIndex(999f),
+        contentAlignment = Alignment.TopCenter
+      ) {
+        FloatingCallBanner(
+          callState = call,
+          onExpandFullScreen = { onMinimizeChange(false) }
+        )
+      }
+    } else {
+      IncomingCallFullScreen(
+        callState = call,
+        onMinimizeToBanner = { onMinimizeChange(true) },
+        modifier = modifier.zIndex(999f)
+      )
+    }
+    return
+  }
+
+  // Handle Active / Outgoing Call Minimized Banner
+  if (isMinimized) {
+    Box(
+      modifier = Modifier
+        .fillMaxWidth()
+        .statusBarsPadding()
+        .padding(top = 8.dp)
+        .zIndex(999f),
+      contentAlignment = Alignment.TopCenter
+    ) {
+      FloatingCallBanner(
+        callState = call,
+        onExpandFullScreen = { onMinimizeChange(false) }
+      )
+    }
+    return
+  }
+
+  // Full Screen Active / Outgoing Call Screen
   var showDtmfDialpad by remember { mutableStateOf(false) }
   var showMoreMenu by remember { mutableStateOf(false) }
   var showContactDetailsDialog by remember { mutableStateOf(false) }
@@ -112,11 +163,12 @@ fun ActiveCallScreen(
     } else null
   }
 
-  // Formatting call duration / state
-  val formattedDuration = remember(call.durationSeconds, call.state) {
+  val callingText = stringResource(R.string.calling)
+  val callEndedText = stringResource(R.string.call_ended)
+
+  val formattedDuration = remember(call.durationSeconds, call.state, callingText, callEndedText) {
     when (call.state) {
-      Call.STATE_DIALING, Call.STATE_CONNECTING -> "HD+ Вызов..."
-      Call.STATE_RINGING -> "HD+ Гудки..."
+      Call.STATE_DIALING, Call.STATE_CONNECTING -> "HD+ $callingText"
       Call.STATE_ACTIVE -> {
         val mins = call.durationSeconds / 60
         val secs = call.durationSeconds % 60
@@ -127,7 +179,7 @@ fun ActiveCallScreen(
           String.format(Locale.getDefault(), "%02d:%02d", mins, secs)
         }
       }
-      else -> "Завершение вызова..."
+      else -> callEndedText
     }
   }
 
@@ -135,6 +187,7 @@ fun ActiveCallScreen(
     modifier = modifier
       .fillMaxSize()
       .background(Color(0xFF14141E))
+      .zIndex(999f)
       .testTag("active_call_screen")
   ) {
     // Atmospheric background gradient / photo blur
@@ -177,15 +230,28 @@ fun ActiveCallScreen(
       horizontalAlignment = Alignment.CenterHorizontally,
       verticalArrangement = Arrangement.SpaceBetween
     ) {
-      // Top status section
-      Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.padding(top = 16.dp)
+      // Top bar: Minimize button & Status
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
       ) {
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.Center
+        IconButton(
+          onClick = { onMinimizeChange(true) },
+          modifier = Modifier
+            .size(44.dp)
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.15f))
         ) {
+          Icon(
+            imageVector = Icons.Rounded.KeyboardArrowDown,
+            contentDescription = "Minimize call to pop-up banner",
+            tint = Color.White,
+            modifier = Modifier.size(28.dp)
+          )
+        }
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
           Text(
             text = "HD+",
             color = Color.White.copy(alpha = 0.9f),
@@ -205,8 +271,15 @@ fun ActiveCallScreen(
           )
         }
 
-        Spacer(modifier = Modifier.height(36.dp))
+        // Balance spacer
+        Spacer(modifier = Modifier.width(44.dp))
+      }
 
+      // Contact Details Section
+      Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.padding(top = 16.dp)
+      ) {
         // Large Contact Name
         Text(
           text = call.name.ifEmpty { call.number },
@@ -229,7 +302,6 @@ fun ActiveCallScreen(
         )
       }
 
-      // Middle spacing / visual filler
       Spacer(modifier = Modifier.weight(1f))
 
       // Control Buttons Grid (2 rows x 3 columns)
@@ -242,35 +314,31 @@ fun ActiveCallScreen(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.SpaceEvenly
         ) {
-          // Button 1: Добавить вызов
           CallGridButton(
             icon = Icons.Rounded.Add,
-            label = "Добавить вызов",
+            label = stringResource(R.string.add_call),
             isActive = false,
-            onClick = {
-              // Action: open add call
-            }
+            onClick = { }
           )
 
-          // Button 2: Выключить микрофон
           CallGridButton(
             icon = if (call.isMuted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
-            label = if (call.isMuted) "Включить микрофон" else "Выключить микрофон",
+            label = if (call.isMuted) stringResource(R.string.mic_on) else stringResource(R.string.mic_off),
             isActive = call.isMuted,
             activeBgColor = Color.White,
             activeIconColor = Color.Black,
             onClick = { InCallManager.toggleMute() }
           )
 
-          // Button 3: Bluetooth / Audio Route
+          val speakerLabel = stringResource(R.string.speaker)
           CallGridButton(
             icon = if (call.isBluetoothConnected) Icons.Rounded.Bluetooth else Icons.Rounded.Headset,
             label = if (call.isBluetoothConnected) {
               val name = call.bluetoothDeviceName ?: "Bluetooth"
               if (name.length > 12) name.take(10) + "..." else "$name >"
-            } else if (call.isSpeakerOn) "Динамик >" else "Динамик >",
+            } else "$speakerLabel >",
             isActive = call.isBluetoothConnected,
-            activeBgColor = Color(0xFF1B8A44), // Green background for Bluetooth device as shown in user screenshot
+            activeBgColor = Color(0xFF1B8A44),
             activeIconColor = Color.White,
             onClick = { showAudioRoutePicker = true }
           )
@@ -281,28 +349,25 @@ fun ActiveCallScreen(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.SpaceEvenly
         ) {
-          // Button 4: Динамик
           CallGridButton(
             icon = if (call.isSpeakerOn) Icons.Rounded.VolumeUp else Icons.Rounded.VolumeOff,
-            label = "Динамик",
+            label = stringResource(R.string.speaker),
             isActive = call.isSpeakerOn,
             activeBgColor = Color.White,
             activeIconColor = Color.Black,
             onClick = { InCallManager.toggleSpeaker() }
           )
 
-          // Button 5: Клавиатура (DTMF Keypad)
           CallGridButton(
             icon = Icons.Rounded.Dialpad,
-            label = "Клавиатура",
+            label = stringResource(R.string.keypad),
             isActive = showDtmfDialpad,
             onClick = { showDtmfDialpad = !showDtmfDialpad }
           )
 
-          // Button 6: Еще (More menu)
           CallGridButton(
             icon = Icons.Rounded.MoreVert,
-            label = "Еще",
+            label = stringResource(R.string.more),
             isActive = showMoreMenu,
             onClick = { showMoreMenu = true }
           )
@@ -323,7 +388,7 @@ fun ActiveCallScreen(
       ) {
         Icon(
           imageVector = Icons.Rounded.CallEnd,
-          contentDescription = "Завершить вызов",
+          contentDescription = stringResource(R.string.end_call),
           tint = Color.White,
           modifier = Modifier.size(36.dp)
         )
@@ -332,7 +397,7 @@ fun ActiveCallScreen(
       Spacer(modifier = Modifier.height(16.dp))
     }
 
-    // In-Call DTMF Dialpad Modal Overlay ("Клавиатура")
+    // In-Call DTMF Dialpad Modal Overlay
     AnimatedVisibility(
       visible = showDtmfDialpad,
       enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
@@ -348,7 +413,7 @@ fun ActiveCallScreen(
       )
     }
 
-    // "Еще" Options Bottom Sheet / Menu
+    // Options Bottom Sheet
     if (showMoreMenu) {
       ModalBottomSheet(
         onDismissRequest = { showMoreMenu = false },
@@ -360,14 +425,13 @@ fun ActiveCallScreen(
             .padding(16.dp)
         ) {
           Text(
-            text = "Опции вызова",
+            text = stringResource(R.string.call_options),
             color = Color.White,
             fontSize = 18.sp,
             fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(bottom = 16.dp, start = 8.dp)
           )
 
-          // Option 1: Просм. контакт
           Row(
             modifier = Modifier
               .fillMaxWidth()
@@ -387,7 +451,7 @@ fun ActiveCallScreen(
             )
             Spacer(modifier = Modifier.width(16.dp))
             Text(
-              text = "Просм. контакт",
+              text = stringResource(R.string.view_contact),
               color = Color.White,
               fontSize = 16.sp,
               fontWeight = FontWeight.Medium
@@ -396,7 +460,6 @@ fun ActiveCallScreen(
 
           Spacer(modifier = Modifier.height(8.dp))
 
-          // Option 2: Отправить сообщение
           Row(
             modifier = Modifier
               .fillMaxWidth()
@@ -421,7 +484,7 @@ fun ActiveCallScreen(
             )
             Spacer(modifier = Modifier.width(16.dp))
             Text(
-              text = "Отправить сообщение",
+              text = stringResource(R.string.send_message),
               color = Color.White,
               fontSize = 16.sp,
               fontWeight = FontWeight.Medium
@@ -445,16 +508,15 @@ fun ActiveCallScreen(
             .padding(16.dp)
         ) {
           Text(
-            text = "Источник звука",
+            text = stringResource(R.string.audio_source),
             color = Color.White,
             fontSize = 18.sp,
             fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(bottom = 16.dp, start = 8.dp)
           )
 
-          // Route 1: Earpiece / Телефон
           AudioRouteItem(
-            title = "Разговорный динамик",
+            title = stringResource(R.string.earpiece),
             icon = Icons.Rounded.Headset,
             isSelected = !call.isSpeakerOn && !call.isBluetoothConnected,
             onClick = {
@@ -463,9 +525,8 @@ fun ActiveCallScreen(
             }
           )
 
-          // Route 2: Speaker / Динамик
           AudioRouteItem(
-            title = "Динамик (Громкая связь)",
+            title = stringResource(R.string.speakerphone),
             icon = Icons.Rounded.VolumeUp,
             isSelected = call.isSpeakerOn,
             onClick = {
@@ -474,10 +535,9 @@ fun ActiveCallScreen(
             }
           )
 
-          // Route 3: Bluetooth
           if (call.bluetoothDeviceName != null || call.isBluetoothConnected) {
             AudioRouteItem(
-              title = call.bluetoothDeviceName ?: "Bluetooth устройство",
+              title = call.bluetoothDeviceName ?: stringResource(R.string.bluetooth),
               icon = Icons.Rounded.Bluetooth,
               isSelected = call.isBluetoothConnected,
               onClick = {
@@ -595,38 +655,6 @@ private fun InCallDtmfDialpad(
   onDigitClick: (String) -> Unit,
   onDismiss: () -> Unit
 ) {
-  val context = LocalContext.current
-  var toneGen by remember {
-    mutableStateOf<ToneGenerator?>(null)
-  }
-
-  LaunchedEffect(Unit) {
-    try {
-      toneGen = ToneGenerator(AudioManager.STREAM_MUSIC, 80)
-    } catch (_: Exception) {}
-  }
-
-  fun playAudioTone(digit: String) {
-    val tone = when (digit) {
-      "0" -> ToneGenerator.TONE_DTMF_0
-      "1" -> ToneGenerator.TONE_DTMF_1
-      "2" -> ToneGenerator.TONE_DTMF_2
-      "3" -> ToneGenerator.TONE_DTMF_3
-      "4" -> ToneGenerator.TONE_DTMF_4
-      "5" -> ToneGenerator.TONE_DTMF_5
-      "6" -> ToneGenerator.TONE_DTMF_6
-      "7" -> ToneGenerator.TONE_DTMF_7
-      "8" -> ToneGenerator.TONE_DTMF_8
-      "9" -> ToneGenerator.TONE_DTMF_9
-      "*" -> ToneGenerator.TONE_DTMF_S
-      "#" -> ToneGenerator.TONE_DTMF_P
-      else -> ToneGenerator.TONE_PROP_BEEP
-    }
-    try {
-      toneGen?.startTone(tone, 120)
-    } catch (_: Exception) {}
-  }
-
   Card(
     modifier = Modifier
       .fillMaxWidth()
@@ -640,25 +668,23 @@ private fun InCallDtmfDialpad(
         .padding(20.dp),
       horizontalAlignment = Alignment.CenterHorizontally
     ) {
-      // Top bar with close button
       Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
       ) {
         Text(
-          text = "Клавиатура",
+          text = stringResource(R.string.keypad),
           color = Color.White,
           fontSize = 16.sp,
           fontWeight = FontWeight.Bold
         )
 
         TextButton(onClick = onDismiss) {
-          Text(text = "Скрыть", color = Color.White.copy(alpha = 0.7f), fontSize = 14.sp)
+          Text(text = stringResource(R.string.hide), color = Color.White.copy(alpha = 0.7f), fontSize = 14.sp)
         }
       }
 
-      // Display entered DTMF digits
       Box(
         modifier = Modifier
           .fillMaxWidth()
@@ -667,8 +693,8 @@ private fun InCallDtmfDialpad(
         contentAlignment = Alignment.Center
       ) {
         Text(
-          text = dtmfDigits.ifEmpty { "Наберите номер..." },
-          color = if (dtmfDigits.isNotEmpty()) Color.White else Color.White.copy(alpha = 0.4f),
+          text = dtmfDigits,
+          color = Color.White,
           fontSize = 24.sp,
           fontWeight = FontWeight.Bold,
           textAlign = TextAlign.Center
@@ -677,7 +703,6 @@ private fun InCallDtmfDialpad(
 
       Spacer(modifier = Modifier.height(12.dp))
 
-      // 3x4 Grid of Dialpad buttons
       val buttons = listOf(
         listOf("1", "2", "3"),
         listOf("4", "5", "6"),
@@ -697,10 +722,7 @@ private fun InCallDtmfDialpad(
                   .size(64.dp)
                   .clip(CircleShape)
                   .background(Color(0xFF2E2E3E))
-                  .clickable {
-                    playAudioTone(digit)
-                    onDigitClick(digit)
-                  },
+                  .clickable { onDigitClick(digit) },
                 contentAlignment = Alignment.Center
               ) {
                 Text(
@@ -790,7 +812,7 @@ private fun ContactDetailsDialog(
         onClick = onDismiss,
         modifier = Modifier.fillMaxWidth()
       ) {
-        Text(text = "Закрыть", color = Color.White, fontSize = 16.sp)
+        Text(text = stringResource(R.string.close), color = Color.White, fontSize = 16.sp)
       }
     }
   }

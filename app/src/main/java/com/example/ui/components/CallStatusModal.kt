@@ -30,9 +30,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.model.CallStatus
 import com.example.ui.theme.DialerGreen
 import com.example.ui.theme.DialerRed
@@ -84,7 +86,7 @@ fun CallStatusModal(
             )
             Spacer(modifier = Modifier.width(6.dp))
             Text(
-              text = "Приватный вызов",
+              text = stringResource(R.string.private_call),
               color = DialerGreen,
               fontSize = 12.sp,
               fontWeight = FontWeight.SemiBold
@@ -103,7 +105,7 @@ fun CallStatusModal(
           Spacer(modifier = Modifier.height(8.dp))
 
           Text(
-            text = if (status.name != null) status.number else "Набор номера...",
+            text = if (status.name != null) status.number else stringResource(R.string.calling),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 16.sp
           )
@@ -119,7 +121,7 @@ fun CallStatusModal(
           ) {
             Icon(
               imageVector = Icons.Rounded.CallEnd,
-              contentDescription = "Завершить вызов",
+              contentDescription = stringResource(R.string.end_call),
               tint = Color.White,
               modifier = Modifier.size(28.dp)
             )

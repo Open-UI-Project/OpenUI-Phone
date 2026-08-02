@@ -303,8 +303,28 @@ class DialerViewModel : ViewModel() {
     } catch (_: Exception) {}
   }
 
+  private val tabStack = java.util.ArrayDeque<DialerTab>()
+
   fun selectTab(tab: DialerTab) {
-    _selectedTab.value = tab
+    if (_selectedTab.value != tab) {
+      tabStack.push(_selectedTab.value)
+      _selectedTab.value = tab
+    }
+  }
+
+  fun navigateBack(): Boolean {
+    if (tabStack.isNotEmpty()) {
+      _selectedTab.value = tabStack.pop()
+      return true
+    } else if (_selectedTab.value != DialerTab.RECENTS) {
+      _selectedTab.value = DialerTab.RECENTS
+      return true
+    }
+    return false
+  }
+
+  fun clearNumber() {
+    _rawNumber.value = ""
   }
 
   fun selectNumber(number: String) {

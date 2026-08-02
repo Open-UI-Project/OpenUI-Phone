@@ -4,9 +4,14 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -30,6 +35,7 @@ import androidx.compose.material.icons.automirrored.rounded.CallMade
 import androidx.compose.material.icons.automirrored.rounded.CallReceived
 import androidx.compose.material.icons.rounded.CallMissed
 import androidx.compose.material.icons.rounded.ChatBubble
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FormatListBulleted
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MoreVert
@@ -40,10 +46,14 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -55,11 +65,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.example.R
 import com.example.model.RecentCall
 import com.example.ui.theme.DialerGreen
 import com.example.ui.theme.DialerRed
@@ -72,38 +84,62 @@ fun RecentsScreen(
   onCallClick: (number: String, name: String?, photoUri: String?) -> Unit,
   onRequestPermissions: () -> Unit,
   onRefresh: () -> Unit,
+  onRequestDefaultDialer: () -> Unit = {},
   modifier: Modifier = Modifier
 ) {
   val context = LocalContext.current
   val isDark = isSystemInDarkTheme()
   var expandedCallId by remember { mutableStateOf<Long?>(null) }
+  var searchQuery by remember { mutableStateOf("") }
+  var isSearchVisible by remember { mutableStateOf(false) }
+  var isMenuExpanded by remember { mutableStateOf(false) }
+  var showAboutDialog by remember { mutableStateOf(false) }
 
   val hasCallLogPermission = remember(context) {
     ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALL_LOG) == PackageManager.PERMISSION_GRANTED
   }
 
-  val groupedRecents = remember(recents) {
-    recents.groupBy { it.dateGroup }
+  val filteredRecents = remember(recents, searchQuery) {
+    if (searchQuery.isBlank()) {
+      recents
+    } else {
+      recents.filter {
+        it.displayName.contains(searchQuery, ignoreCase = true) ||
+          it.number.contains(searchQuery)
+      }
+    }
+  }
+
+  val groupedRecents = remember(filteredRecents) {
+    filteredRecents.groupBy { it.dateGroup }
   }
 
   val screenBg = if (isDark) PureBlackBackground else LightBackground
   val cardBg = if (isDark) Color(0xFF161618) else Color.White
   val dividerColor = if (isDark) Color(0xFF26262C) else Color(0xFFE5E5EA)
+  val textMuted = if (isDark) Color(0xFF8E8E93) else Color(0xFF6E6E73)
+
+  BackHandler(enabled = isSearchVisible) {
+    isSearchVisible = false
+    searchQuery = ""
+  }
 
   Column(
     modifier = modifier
       .fillMaxSize()
       .background(screenBg)
+      .statusBarsPadding()
   ) {
+    // Top Bar
     Row(
       modifier = Modifier
         .fillMaxWidth()
-        .padding(start = 24.dp, end = 12.dp, top = 8.dp, bottom = 12.dp),
+        .padding(start = 24.dp, end = 12.dp, top = 16.dp, bottom = 12.dp),
       horizontalArrangement = Arrangement.SpaceBetween,
       verticalAlignment = Alignment.CenterVertically
     ) {
       Text(
-        text = "Телефон",
+        text = stringResource(R.string.app_name),
         color = MaterialTheme.colorScheme.onBackground,
         fontSize = 30.sp,
         fontWeight = FontWeight.Bold
@@ -113,30 +149,106 @@ fun RecentsScreen(
         IconButton(onClick = { }) {
           Icon(
             imageVector = Icons.Rounded.Tune,
-            contentDescription = "Фильтр",
+            contentDescription = stringResource(R.string.filter),
             tint = MaterialTheme.colorScheme.onBackground,
             modifier = Modifier.size(22.dp)
           )
         }
 
-        IconButton(onClick = { }) {
+        IconButton(onClick = { isSearchVisible = !isSearchVisible }) {
           Icon(
             imageVector = Icons.Rounded.Search,
-            contentDescription = "Поиск",
+            contentDescription = stringResource(R.string.search),
             tint = MaterialTheme.colorScheme.onBackground,
             modifier = Modifier.size(24.dp)
           )
         }
 
-        IconButton(onClick = { }) {
-          Icon(
-            imageVector = Icons.Rounded.MoreVert,
-            contentDescription = "Опции",
-            tint = MaterialTheme.colorScheme.onBackground,
-            modifier = Modifier.size(24.dp)
-          )
+        Box {
+          IconButton(onClick = { isMenuExpanded = true }) {
+            Icon(
+              imageVector = Icons.Rounded.MoreVert,
+              contentDescription = stringResource(R.string.menu_more),
+              tint = MaterialTheme.colorScheme.onBackground,
+              modifier = Modifier.size(24.dp)
+            )
+          }
+
+          DropdownMenu(
+            expanded = isMenuExpanded,
+            onDismissRequest = { isMenuExpanded = false },
+            modifier = Modifier.background(MaterialTheme.colorScheme.surface)
+          ) {
+            DropdownMenuItem(
+              text = { Text(stringResource(R.string.menu_refresh), color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp) },
+              onClick = {
+                isMenuExpanded = false
+                onRefresh()
+              }
+            )
+            DropdownMenuItem(
+              text = { Text(stringResource(R.string.menu_set_default), color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp) },
+              onClick = {
+                isMenuExpanded = false
+                onRequestDefaultDialer()
+              }
+            )
+            DropdownMenuItem(
+              text = { Text(stringResource(R.string.menu_about), color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp) },
+              onClick = {
+                isMenuExpanded = false
+                showAboutDialog = true
+              }
+            )
+          }
         }
       }
+    }
+
+    if (showAboutDialog) {
+      AboutOpenUiDialog(
+        onDismiss = { showAboutDialog = false }
+      )
+    }
+
+    // Active Search Field
+    AnimatedVisibility(
+      visible = isSearchVisible || searchQuery.isNotEmpty(),
+      enter = fadeIn(),
+      exit = fadeOut()
+    ) {
+      OutlinedTextField(
+        value = searchQuery,
+        onValueChange = { searchQuery = it },
+        placeholder = { Text(stringResource(R.string.search_recents), color = textMuted, fontSize = 14.sp) },
+        leadingIcon = {
+          Icon(
+            imageVector = Icons.Rounded.Search,
+            contentDescription = stringResource(R.string.search),
+            tint = textMuted
+          )
+        },
+        trailingIcon = {
+          if (searchQuery.isNotEmpty()) {
+            IconButton(onClick = { searchQuery = "" }) {
+              Icon(imageVector = Icons.Rounded.Close, contentDescription = stringResource(R.string.clear), tint = textMuted)
+            }
+          }
+        },
+        singleLine = true,
+        shape = RoundedCornerShape(20.dp),
+        colors = OutlinedTextFieldDefaults.colors(
+          focusedBorderColor = DialerGreen,
+          unfocusedBorderColor = Color.Transparent,
+          focusedContainerColor = cardBg,
+          unfocusedContainerColor = cardBg,
+          focusedTextColor = MaterialTheme.colorScheme.onBackground,
+          unfocusedTextColor = MaterialTheme.colorScheme.onBackground
+        ),
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
+      )
     }
 
     when {
@@ -148,8 +260,9 @@ fun RecentsScreen(
             .weight(1f)
         )
       }
-      recents.isEmpty() -> {
+      filteredRecents.isEmpty() -> {
         EmptyRecentsState(
+          isSearchActive = searchQuery.isNotBlank(),
           onRefresh = onRefresh,
           modifier = Modifier
             .fillMaxWidth()
@@ -252,7 +365,7 @@ private fun PermissionRequestState(
     Spacer(modifier = Modifier.height(18.dp))
 
     Text(
-      text = "Нужен доступ к звонкам",
+      text = stringResource(R.string.access_call_logs_needed),
       color = MaterialTheme.colorScheme.onBackground,
       fontSize = 20.sp,
       fontWeight = FontWeight.Bold,
@@ -262,7 +375,7 @@ private fun PermissionRequestState(
     Spacer(modifier = Modifier.height(8.dp))
 
     Text(
-      text = "Разрешите доступ к журналу вызовов, чтобы приложение отобразило историю звонков с вашего устройства.",
+      text = stringResource(R.string.access_call_logs_desc),
       color = MaterialTheme.colorScheme.onSurfaceVariant,
       fontSize = 14.sp,
       textAlign = TextAlign.Center,
@@ -277,7 +390,7 @@ private fun PermissionRequestState(
       colors = ButtonDefaults.buttonColors(containerColor = DialerGreen)
     ) {
       Text(
-        text = "Предоставить доступ",
+        text = stringResource(R.string.grant_access),
         color = Color.White,
         fontSize = 15.sp,
         fontWeight = FontWeight.SemiBold,
@@ -289,6 +402,7 @@ private fun PermissionRequestState(
 
 @Composable
 private fun EmptyRecentsState(
+  isSearchActive: Boolean,
   onRefresh: () -> Unit,
   modifier: Modifier = Modifier
 ) {
@@ -318,7 +432,7 @@ private fun EmptyRecentsState(
     Spacer(modifier = Modifier.height(16.dp))
 
     Text(
-      text = "Журнал вызовов пуст",
+      text = if (isSearchActive) stringResource(R.string.no_results) else stringResource(R.string.no_recent_calls),
       color = MaterialTheme.colorScheme.onBackground,
       fontSize = 18.sp,
       fontWeight = FontWeight.SemiBold,
@@ -327,12 +441,14 @@ private fun EmptyRecentsState(
 
     Spacer(modifier = Modifier.height(6.dp))
 
-    Text(
-      text = "В системной истории вызовов устройства нет записей.",
-      color = MaterialTheme.colorScheme.onSurfaceVariant,
-      fontSize = 14.sp,
-      textAlign = TextAlign.Center
-    )
+    if (!isSearchActive) {
+      Text(
+        text = stringResource(R.string.no_recent_calls_sub),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        fontSize = 14.sp,
+        textAlign = TextAlign.Center
+      )
+    }
 
     Spacer(modifier = Modifier.height(20.dp))
 
@@ -349,7 +465,7 @@ private fun EmptyRecentsState(
           modifier = Modifier.size(18.dp)
         )
         Spacer(modifier = Modifier.width(8.dp))
-        Text(text = "Обновить", color = MaterialTheme.colorScheme.onSecondary, fontSize = 14.sp)
+        Text(text = stringResource(R.string.menu_refresh), color = MaterialTheme.colorScheme.onSecondary, fontSize = 14.sp)
       }
     }
   }
@@ -505,7 +621,7 @@ private fun RecentCallRow(
           ) {
             Icon(
               imageVector = Icons.Rounded.Phone,
-              contentDescription = "Вызов",
+              contentDescription = stringResource(R.string.call),
               tint = DialerGreen,
               modifier = Modifier.size(22.dp)
             )
@@ -521,7 +637,7 @@ private fun RecentCallRow(
           ) {
             Icon(
               imageVector = Icons.Rounded.ChatBubble,
-              contentDescription = "Сообщение",
+              contentDescription = stringResource(R.string.message),
               tint = Color(0xFF2A7FF6),
               modifier = Modifier.size(20.dp)
             )
@@ -537,7 +653,7 @@ private fun RecentCallRow(
           ) {
             Icon(
               imageVector = Icons.Rounded.FormatListBulleted,
-              contentDescription = "Информация",
+              contentDescription = stringResource(R.string.info),
               tint = MaterialTheme.colorScheme.onBackground,
               modifier = Modifier.size(20.dp)
             )

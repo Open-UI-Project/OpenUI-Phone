@@ -44,7 +44,7 @@ class MainActivity : ComponentActivity() {
     viewModel.loadCallLogs(this)
     viewModel.loadContacts(this)
     if (isDefaultDialer()) {
-      android.widget.Toast.makeText(this, "Приложение установлено по умолчанию", android.widget.Toast.LENGTH_SHORT).show()
+      android.widget.Toast.makeText(this, getString(R.string.app_set_default_success), android.widget.Toast.LENGTH_SHORT).show()
     }
   }
 
@@ -131,7 +131,7 @@ class MainActivity : ComponentActivity() {
   fun requestDefaultDialerRole(forcePrompt: Boolean = false) {
     if (isDefaultDialer()) {
       if (forcePrompt) {
-        android.widget.Toast.makeText(this, "Приложение уже выбрано по умолчанию", android.widget.Toast.LENGTH_SHORT).show()
+        android.widget.Toast.makeText(this, getString(R.string.app_already_default), android.widget.Toast.LENGTH_SHORT).show()
       }
       return
     }

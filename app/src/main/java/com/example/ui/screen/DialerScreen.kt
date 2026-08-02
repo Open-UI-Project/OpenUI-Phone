@@ -1,5 +1,8 @@
 package com.example.ui.screen
 
+import androidx.activity.compose.BackHandler
+import com.example.service.InCallManager
+
 import android.content.Intent
 import android.net.Uri
 import android.provider.ContactsContract
@@ -98,13 +101,32 @@ fun DialerScreen(
 
   var isMenuExpanded by remember { mutableStateOf(false) }
   var showAboutDialog by remember { mutableStateOf(false) }
+  var isCallMinimized by remember { mutableStateOf(false) }
+
+  val activeCallState by InCallManager.activeCall.collectAsStateWithLifecycle()
+
+  val isBackHandlerEnabled = showAboutDialog || isMenuExpanded || (activeCallState != null && !isCallMinimized) || (selectedTab == DialerTab.DIALPAD && rawNumber.isNotEmpty()) || selectedTab != DialerTab.RECENTS
+
+  BackHandler(enabled = isBackHandlerEnabled) {
+    when {
+      showAboutDialog -> showAboutDialog = false
+      isMenuExpanded -> isMenuExpanded = false
+      activeCallState != null && !isCallMinimized -> isCallMinimized = true
+      selectedTab == DialerTab.DIALPAD && rawNumber.isNotEmpty() -> viewModel.clearNumber()
+      else -> {
+        val handled = viewModel.navigateBack()
+        if (!handled && selectedTab != DialerTab.RECENTS) {
+          viewModel.selectTab(DialerTab.RECENTS)
+        }
+      }
+    }
+  }
 
   val permissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
     contract = androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()
   ) { _ ->
     viewModel.loadCallLogs(context)
     viewModel.loadContacts(context)
-    onRequestDefaultDialer()
   }
 
   LaunchedEffect(Unit) {
@@ -122,7 +144,6 @@ fun DialerScreen(
     } else {
       viewModel.loadCallLogs(context)
       viewModel.loadContacts(context)
-      onRequestDefaultDialer()
     }
   }
 
@@ -164,7 +185,7 @@ fun DialerScreen(
                 ) {
                   Icon(
                     imageVector = Icons.Rounded.Add,
-                    contentDescription = "Создать контакт",
+                    contentDescription = stringResource(R.string.create_contact),
                     modifier = Modifier.size(26.dp),
                     tint = MaterialTheme.colorScheme.onBackground
                   )
@@ -174,7 +195,7 @@ fun DialerScreen(
               IconButton(onClick = { viewModel.selectTab(DialerTab.CONTACTS) }) {
                 Icon(
                   imageVector = Icons.Rounded.Search,
-                  contentDescription = "Поиск по контактам",
+                  contentDescription = stringResource(R.string.search_contacts),
                   modifier = Modifier.size(24.dp),
                   tint = MaterialTheme.colorScheme.onBackground
                 )
@@ -184,7 +205,7 @@ fun DialerScreen(
                 IconButton(onClick = { isMenuExpanded = true }) {
                   Icon(
                     imageVector = Icons.Rounded.MoreVert,
-                    contentDescription = "Меню",
+                    contentDescription = stringResource(R.string.menu_more),
                     modifier = Modifier.size(24.dp),
                     tint = MaterialTheme.colorScheme.onBackground
                   )
@@ -198,7 +219,20 @@ fun DialerScreen(
                   DropdownMenuItem(
                     text = {
                       Text(
-                        text = "Сделать приложением по умолчанию",
+                        text = "Тестовый входящий вызов",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = 14.sp
+                      )
+                    },
+                    onClick = {
+                      isMenuExpanded = false
+                      InCallManager.simulateIncomingCall("+7 (999) 123-45-67", "Алексей Смирнов")
+                    }
+                  )
+                  DropdownMenuItem(
+                    text = {
+                      Text(
+                        text = stringResource(R.string.menu_set_default),
                         color = MaterialTheme.colorScheme.onSurface,
                         fontSize = 14.sp
                       )
@@ -211,7 +245,7 @@ fun DialerScreen(
                   DropdownMenuItem(
                     text = {
                       Text(
-                        text = "О программе",
+                        text = stringResource(R.string.menu_about),
                         color = MaterialTheme.colorScheme.onSurface,
                         fontSize = 14.sp
                       )
@@ -301,7 +335,10 @@ fun DialerScreen(
       modifier = Modifier.align(Alignment.BottomCenter)
     )
 
-    ActiveCallScreen()
+    ActiveCallScreen(
+      isMinimized = isCallMinimized,
+      onMinimizeChange = { isCallMinimized = it }
+    )
 
     if (showAboutDialog) {
       com.example.ui.components.AboutOpenUiDialog(

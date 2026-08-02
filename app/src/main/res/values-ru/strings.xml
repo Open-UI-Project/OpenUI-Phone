@@ -6,18 +6,85 @@
     <string name="send_sms">Отправить СМС</string>
     <string name="erase">Стереть</string>
     <string name="call">Вызов</string>
+    <string name="search">Поиск</string>
     <string name="search_contacts">Поиск контактов...</string>
+    <string name="search_recents">Поиск вызовов...</string>
     <string name="favorites">Избранное</string>
+    <string name="add_favorites_prompt">Добавьте избранные контакты</string>
     <string name="all_contacts">Все контакты</string>
     <string name="no_contacts">Контакты не найдены</string>
+    <string name="no_results">Ничего не найдено</string>
     <string name="recents_history">Журнал вызовов</string>
-    <string name="no_recent_calls">История звонков пуста</string>
+    <string name="no_recent_calls">Журнал вызовов пуст</string>
+    <string name="no_recent_calls_sub">В системной истории вызовов устройства нет записей.</string>
     <string name="incoming_call">Входящий</string>
     <string name="outgoing_call">Исходящий</string>
     <string name="missed_call">Пропущенный</string>
     <string name="calling">Вызов…</string>
     <string name="end_call">Завершить вызов</string>
     <string name="add_to_contacts">Добавить в контакты</string>
+    <string name="create_contact">Создать контакт</string>
     <string name="unknown_number">Неизвестный номер</string>
     <string name="voicemail">Голосовая почта</string>
+
+    <!-- Menus & Options -->
+    <string name="menu_set_default">Сделать приложением по умолчанию</string>
+    <string name="menu_about">О программе</string>
+    <string name="menu_refresh">Обновить</string>
+    <string name="menu_more">Ещё</string>
+    <string name="add_contact">Добавить контакт</string>
+    <string name="filter">Фильтр</string>
+    <string name="clear">Очистить</string>
+
+    <!-- Permissions -->
+    <string name="access_call_logs_needed">Нужен доступ к звонкам</string>
+    <string name="access_call_logs_desc">Разрешите доступ к журналу вызовов, чтобы приложение отобразило историю звонков с вашего устройства.</string>
+    <string name="access_contacts_needed">Нужен доступ к контактам</string>
+    <string name="access_contacts_desc">Предоставьте разрешение, чтобы приложение отобразило вашу телефонную книгу.</string>
+    <string name="grant_access">Предоставить доступ</string>
+
+    <!-- Profile & Groups & Info -->
+    <string name="profile">Профиль</string>
+    <string name="groups">Группы</string>
+    <string name="mobile_phone">Мобильный телефон</string>
+    <string name="mobile">Мобильный</string>
+    <string name="close">Закрыть</string>
+    <string name="info">Информация</string>
+    <string name="message">Сообщение</string>
+
+    <!-- About Dialog -->
+    <string name="about_app_family">Приложение из семейства </string>
+    <string name="about_mission">Наша цель — создать свободные, открытые и современные приложения, вдохновлённые удобством One UI, но без проприетарных ограничений.\n\nВсе приложения будут иметь открытый исходный код, полное отсутствие телеметрии и сбора данных, а развитие проекта будет происходить открыто, вместе с сообществом. Вы можете спокойно внести вклад в наш проект! Мы будем только счастливы этому!</string>
+    <string name="about_tagline">Open UI — свобода, открытость и удобство в одном проекте. 💙</string>
+    <string name="open_source">Открытый код</string>
+    <string name="no_tracking">Без слежки</string>
+    <string name="community">Сообщество</string>
+    <string name="github_project">GitHub проекта</string>
+    <string name="version_badge">v2.0 • Open Source</string>
+
+    <!-- Toasts & System -->
+    <string name="app_already_default">Приложение уже выбрано по умолчанию</string>
+    <string name="app_set_default_success">Приложение установлено по умолчанию</string>
+
+    <!-- In-Call & Active Call -->
+    <string name="mute">Микрофон</string>
+    <string name="unmute">Включить микрофон</string>
+    <string name="speaker">Динамик</string>
+    <string name="bluetooth">Bluetooth</string>
+    <string name="hold">Удержание</string>
+    <string name="keypad">Клавиатура</string>
+    <string name="active_call">Активный вызов</string>
+    <string name="call_ended">Вызов завершён</string>
+    <string name="add_call">Добавить вызов</string>
+    <string name="mic_on">Включить микрофон</string>
+    <string name="mic_off">Выключить микрофон</string>
+    <string name="more">Ещё</string>
+    <string name="call_options">Опции вызова</string>
+    <string name="view_contact">Просм. контакт</string>
+    <string name="send_message">Отправить сообщение</string>
+    <string name="audio_source">Источник звука</string>
+    <string name="earpiece">Разговорный динамик</string>
+    <string name="speakerphone">Динамик (Громкая связь)</string>
+    <string name="hide">Скрыть</string>
+    <string name="private_call">Приватный вызов</string>
 </resources>
