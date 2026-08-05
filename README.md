@@ -5,8 +5,8 @@
 </p>
 
 <p align="center">
-  <b>Современное, эстетичное и приватное приложение для звонков в стиле Samsung One UI 7.</b><br />
-  <b>Modern, stylish, and privacy-focused Android dialer application in Samsung One UI 7 style.</b><br /><br />
+  <b>Современное, эстетичное и приватное приложение для звонков в стиле Samsung One UI 8.5.</b><br />
+  <b>Modern, stylish, and privacy-focused Android dialer application in Samsung One UI 8.5 style.</b><br /><br />
   Разработано в рамках экосистемы <b><a href="https://github.com/Open-UI-Project">Open UI Project</a></b>.
 </p>
 
@@ -16,7 +16,7 @@
 
 ### 🌟 О проекте
 
-**Open UI Phone** (v2.0.1) — это открытое приложение для звонков (диалер) на Android, созданное с акцентом на плавность, минимализм и удобство в стиле **Samsung One UI 7**. 
+**Open UI Phone** (v2.0.1) — это открытое приложение для звонков (диалер) на Android, созданное с акцентом на плавность, минимализм и удобство в стиле **Samsung One UI 8.5**. 
 
 Приложение спроектировано как полностью независимое, чистое и открытое решение без проприетарных сервисов Google, без скрытой аналитики и без встроенной рекламы.
 
@@ -43,7 +43,7 @@
 
 ### 🌟 About The Project
 
-**Open UI Phone** (v2.0.1) is an open-source Android dialer application crafted with an emphasis on fluid animations, clean design, and ergonomics inspired by **Samsung One UI 7**.
+**Open UI Phone** (v2.0.1) is an open-source Android dialer application crafted with an emphasis on fluid animations, clean design, and ergonomics inspired by **Samsung One UI 8.5**.
 
 Designed as a completely independent, clean, and open-source solution free of proprietary Google services, analytics, or ads.
 
@@ -74,12 +74,15 @@ git clone https://github.com/Open-UI-Project/OpenUI-Phone.git
 cd OpenUI-Phone
 
 # Build Release APK
-gradle assembleRelease
+gradle assembleDebug
+
+---
+zipalign -v -p 4 app/build/outputs/apk/debug/app-debug.apk app-aligned.apk
 ```
 
 ---
 
-## 📄 Лицензия / License
+## 📄 Лицензия / License - GPL3.0
 
 Распространяется в рамках инициативы **Open UI Project**.
 Присоединяйтесь к разработке на [GitHub Open UI Project](https://github.com/Open-UI-Project).
