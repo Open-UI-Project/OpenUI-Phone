@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-  namespace = "com.example"
+  namespace = "org.openui.phone"
   compileSdk { version = release(36) { minorApiLevel = 1 } }
 
   defaultConfig {
