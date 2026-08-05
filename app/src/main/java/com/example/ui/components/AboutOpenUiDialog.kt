@@ -36,6 +36,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -71,8 +72,12 @@ fun AboutOpenUiDialog(
   val githubUrl = "https://github.com/Open-UI-Project"
 
   val openGithub = {
-    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(githubUrl))
-    context.startActivity(intent)
+    try {
+      val intent = Intent(Intent.ACTION_VIEW, Uri.parse(githubUrl)).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      }
+      context.startActivity(intent)
+    } catch (_: Exception) {}
   }
 
   val cardBg = if (isDark) Color(0xFF1E1E24) else Color(0xFFFFFFFF)
@@ -110,7 +115,8 @@ fun AboutOpenUiDialog(
             modifier = Modifier
               .size(90.dp)
               .clip(RoundedCornerShape(24.dp))
-              .shadow(elevation = 8.dp, shape = RoundedCornerShape(24.dp)),
+              .shadow(elevation = 8.dp, shape = RoundedCornerShape(24.dp))
+              .background(Color.White),
             contentAlignment = Alignment.Center
           ) {
             Image(
@@ -119,7 +125,8 @@ fun AboutOpenUiDialog(
               contentScale = ContentScale.Fit,
               modifier = Modifier
                 .fillMaxSize()
-                .clip(RoundedCornerShape(24.dp))
+                .padding(4.dp)
+                .clip(RoundedCornerShape(20.dp))
             )
           }
 

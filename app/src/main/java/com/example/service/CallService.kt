@@ -8,8 +8,7 @@ class CallService : InCallService() {
 
   override fun onCallAdded(call: Call) {
     super.onCallAdded(call)
-    InCallManager.registerCallService(this)
-    InCallManager.onCallAdded(call)
+    InCallManager.onCallAdded(this, call)
   }
 
   override fun onCallRemoved(call: Call) {

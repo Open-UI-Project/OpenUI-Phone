@@ -176,11 +176,14 @@ fun DialerScreen(
               ) {
                 IconButton(
                   onClick = {
-                    val intent = Intent(Intent.ACTION_INSERT).apply {
-                      type = ContactsContract.Contacts.CONTENT_TYPE
-                      putExtra(ContactsContract.Intents.Insert.PHONE, rawNumber)
-                    }
-                    context.startActivity(intent)
+                    try {
+                      val intent = Intent(Intent.ACTION_INSERT).apply {
+                        type = ContactsContract.Contacts.CONTENT_TYPE
+                        putExtra(ContactsContract.Intents.Insert.PHONE, rawNumber)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                      }
+                      context.startActivity(intent)
+                    } catch (_: Exception) {}
                   }
                 ) {
                   Icon(
@@ -216,19 +219,6 @@ fun DialerScreen(
                   onDismissRequest = { isMenuExpanded = false },
                   modifier = Modifier.background(MaterialTheme.colorScheme.surface)
                 ) {
-                  DropdownMenuItem(
-                    text = {
-                      Text(
-                        text = "Тестовый входящий вызов",
-                        color = MaterialTheme.colorScheme.onSurface,
-                        fontSize = 14.sp
-                      )
-                    },
-                    onClick = {
-                      isMenuExpanded = false
-                      InCallManager.simulateIncomingCall("+7 (999) 123-45-67", "Алексей Смирнов")
-                    }
-                  )
                   DropdownMenuItem(
                     text = {
                       Text(
@@ -425,8 +415,12 @@ private fun DialpadContent(
                   indication = androidx.compose.material3.ripple(color = Color.White),
                   onClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:$number"))
-                    context.startActivity(intent)
+                    try {
+                      val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:$number")).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                      }
+                      context.startActivity(intent)
+                    } catch (_: Exception) {}
                   }
                 )
                 .testTag("sms_button"),

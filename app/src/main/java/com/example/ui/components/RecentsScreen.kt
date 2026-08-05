@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -274,7 +275,7 @@ fun RecentsScreen(
           modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = 16.dp),
-          verticalArrangement = Arrangement.spacedBy(16.dp)
+          verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
           groupedRecents.forEach { (dateGroup, callsInGroup) ->
             item(key = "header_$dateGroup") {
@@ -283,7 +284,7 @@ fun RecentsScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Medium,
-                modifier = Modifier.padding(start = 8.dp, top = 8.dp, bottom = 6.dp)
+                modifier = Modifier.padding(start = 8.dp, top = 12.dp, bottom = 4.dp)
               )
             }
 
@@ -296,7 +297,7 @@ fun RecentsScreen(
                   .animateContentSize(
                     animationSpec = spring(
                       dampingRatio = Spring.DampingRatioNoBouncy,
-                      stiffness = Spring.StiffnessLow
+                      stiffness = Spring.StiffnessMediumLow
                     )
                   )
               ) {
@@ -311,15 +312,19 @@ fun RecentsScreen(
                     },
                     onCallClick = { onCallClick(call.number, call.name, call.photoUri) },
                     onSmsClick = {
-                      val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:${call.number}"))
-                      context.startActivity(intent)
+                      try {
+                        val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:${call.number}")).apply {
+                          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        context.startActivity(intent)
+                      } catch (_: Exception) {}
                     }
                   )
 
-                  if (index < callsInGroup.size - 1 && !isExpanded && expandedCallId != callsInGroup.getOrNull(index + 1)?.id) {
+                  if (index < callsInGroup.size - 1) {
                     HorizontalDivider(
                       color = dividerColor,
-                      thickness = 0.8.dp,
+                      thickness = 0.5.dp,
                       modifier = Modifier.padding(horizontal = 16.dp)
                     )
                   }

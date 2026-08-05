@@ -3,9 +3,11 @@ package com.example.service
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.provider.ContactsContract
 import android.telecom.Call
 import android.telecom.CallAudioState
 import android.telecom.InCallService
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -41,6 +43,7 @@ object InCallManager {
   private var timerJob: Job? = null
   private var pendingName: String? = null
   private var pendingPhotoUri: String? = null
+  private var wasRingingBeforeDisconnect = false
   private val scope = CoroutineScope(Dispatchers.Main + Job())
 
   private val callCallback = object : Call.Callback() {
@@ -59,27 +62,44 @@ object InCallManager {
     callService = null
   }
 
-  fun onCallAdded(call: Call) {
+  fun onCallAdded(service: InCallService, call: Call) {
+    registerCallService(service)
     currentCall = call
     call.registerCallback(callCallback)
 
     val handle = call.details?.handle?.schemeSpecificPart ?: ""
-    val currentName = _activeCall.value?.name
-    val photoUri = _activeCall.value?.photoUri ?: pendingPhotoUri
-    val name = when {
-      !currentName.isNullOrBlank() && currentName != handle -> currentName
+    val (resolvedName, resolvedPhoto) = resolveContact(service, handle)
+
+    val finalName = when {
+      !resolvedName.isNullOrBlank() -> resolvedName
       !pendingName.isNullOrBlank() && pendingName != handle -> pendingName!!
       else -> handle
     }
+    val finalPhoto = resolvedPhoto ?: pendingPhotoUri
 
     _activeCall.value = ActiveCallState(
       number = if (handle.isNotBlank()) handle else (_activeCall.value?.number ?: ""),
-      name = name,
-      photoUri = photoUri,
+      name = finalName,
+      photoUri = finalPhoto,
       state = call.state
     )
 
     handleCallStateChange(call, call.state)
+  }
+
+  fun onCallAdded(call: Call) {
+    callService?.let { onCallAdded(it, call) } ?: run {
+      currentCall = call
+      call.registerCallback(callCallback)
+      val handle = call.details?.handle?.schemeSpecificPart ?: ""
+      _activeCall.value = ActiveCallState(
+        number = handle,
+        name = pendingName ?: handle,
+        photoUri = pendingPhotoUri,
+        state = call.state
+      )
+      handleCallStateChange(call, call.state)
+    }
   }
 
   fun onCallRemoved(call: Call) {
@@ -87,6 +107,31 @@ object InCallManager {
       call.unregisterCallback(callCallback)
       currentCall = null
       endCallState()
+    }
+  }
+
+  private fun resolveContact(context: Context, number: String): Pair<String?, String?> {
+    if (number.isBlank()) return Pair(null, null)
+    if (ContextCompat.checkSelfPermission(context, android.Manifest.permission.READ_CONTACTS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+      return Pair(null, null)
+    }
+    return try {
+      val uri = Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(number))
+      val projection = arrayOf(
+        ContactsContract.PhoneLookup.DISPLAY_NAME,
+        ContactsContract.PhoneLookup.PHOTO_URI
+      )
+      context.contentResolver.query(uri, projection, null, null, null)?.use { cursor ->
+        if (cursor.moveToFirst()) {
+          val nameIdx = cursor.getColumnIndex(ContactsContract.PhoneLookup.DISPLAY_NAME)
+          val photoIdx = cursor.getColumnIndex(ContactsContract.PhoneLookup.PHOTO_URI)
+          val name = if (nameIdx >= 0) cursor.getString(nameIdx) else null
+          val photoUri = if (photoIdx >= 0) cursor.getString(photoIdx) else null
+          Pair(name, photoUri)
+        } else Pair(null, null)
+      } ?: Pair(null, null)
+    } catch (_: Exception) {
+      Pair(null, null)
     }
   }
 
@@ -122,32 +167,60 @@ object InCallManager {
       current?.copy(state = state)
     }
 
-    if (state == Call.STATE_ACTIVE) {
+    val activeState = _activeCall.value
+    val context = callService
+
+    if (state == Call.STATE_RINGING) {
+      wasRingingBeforeDisconnect = true
+      if (context != null && activeState != null) {
+        CallNotificationManager.showIncomingCallNotification(
+          context = context,
+          number = activeState.number,
+          name = activeState.name,
+          photoUri = activeState.photoUri
+        )
+      }
+    } else if (state == Call.STATE_ACTIVE) {
+      wasRingingBeforeDisconnect = false
+      if (context != null) {
+        CallNotificationManager.cancelIncomingNotification(context)
+      }
       startDurationTimer()
     } else if (state == Call.STATE_DISCONNECTED) {
+      if (wasRingingBeforeDisconnect && context != null && activeState != null) {
+        CallNotificationManager.showMissedCallNotification(
+          context = context,
+          number = activeState.number,
+          name = activeState.name
+        )
+      } else if (context != null) {
+        CallNotificationManager.cancelAllCallNotifications(context)
+      }
       endCallState()
     }
   }
 
   fun startOutgoingCall(context: Context, number: String, name: String?, photoUri: String? = null) {
     val cleanNum = number.trim()
-    val displayName = if (name.isNullOrBlank()) cleanNum else name
+    val (resolvedName, resolvedPhoto) = resolveContact(context, cleanNum)
+    val displayName = name ?: resolvedName ?: cleanNum
+    val finalPhoto = photoUri ?: resolvedPhoto
 
     pendingName = displayName
-    pendingPhotoUri = photoUri
+    pendingPhotoUri = finalPhoto
+    wasRingingBeforeDisconnect = false
 
     _activeCall.value = ActiveCallState(
       number = cleanNum,
       name = displayName,
-      photoUri = photoUri,
+      photoUri = finalPhoto,
       state = Call.STATE_DIALING
     )
 
     val uri = Uri.parse("tel:" + Uri.encode(cleanNum))
     var callPlaced = false
 
-    // 1. Try TelecomManager.placeCall directly if permission granted
-    if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.CALL_PHONE) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+    if (ContextCompat.checkSelfPermission(context, android.Manifest.permission.CALL_PHONE) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
       val telecomManager = context.getSystemService(Context.TELECOM_SERVICE) as? android.telecom.TelecomManager
       if (telecomManager != null) {
         try {
@@ -157,7 +230,6 @@ object InCallManager {
       }
     }
 
-    // 2. Fallback to ACTION_CALL if placeCall wasn't invoked
     if (!callPlaced) {
       try {
         val callIntent = Intent(Intent.ACTION_CALL).apply {
@@ -182,8 +254,17 @@ object InCallManager {
     timerJob = scope.launch {
       while (_activeCall.value?.state == Call.STATE_ACTIVE) {
         delay(1000)
-        _activeCall.update { current ->
-          current?.copy(durationSeconds = (current.durationSeconds + 1))
+        val current = _activeCall.value ?: break
+        val newDuration = current.durationSeconds + 1
+        _activeCall.value = current.copy(durationSeconds = newDuration)
+
+        callService?.let { ctx ->
+          CallNotificationManager.showActiveCallNotification(
+            context = ctx,
+            number = current.number,
+            name = current.name,
+            durationSec = newDuration
+          )
         }
       }
     }
@@ -235,6 +316,7 @@ object InCallManager {
   }
 
   fun answerCall() {
+    callService?.let { CallNotificationManager.cancelIncomingNotification(it) }
     try {
       currentCall?.answer(android.telecom.VideoProfile.STATE_AUDIO_ONLY)
     } catch (_: Exception) {}
@@ -245,6 +327,7 @@ object InCallManager {
   }
 
   fun rejectCall() {
+    callService?.let { CallNotificationManager.cancelIncomingNotification(it) }
     try {
       currentCall?.reject(false, null)
     } catch (_: Exception) {
@@ -255,16 +338,29 @@ object InCallManager {
     endCallState()
   }
 
-  fun simulateIncomingCall(number: String = "+7 (999) 123-45-67", name: String? = "Алексей Смирнов") {
-    pendingName = name ?: number
+  fun simulateIncomingCall(context: Context? = null, number: String = "+7 (999) 123-45-67", name: String? = "Алексей Смирнов") {
+    val ctx = context ?: callService
+    val (resolvedName, resolvedPhoto) = if (ctx != null) resolveContact(ctx, number) else Pair(null, null)
+    val displayName = name ?: resolvedName ?: number
+
+    pendingName = displayName
+    pendingPhotoUri = resolvedPhoto
+    wasRingingBeforeDisconnect = true
+
     _activeCall.value = ActiveCallState(
       number = number,
-      name = name ?: number,
+      name = displayName,
+      photoUri = resolvedPhoto,
       state = Call.STATE_RINGING
     )
+
+    ctx?.let {
+      CallNotificationManager.showIncomingCallNotification(it, number, displayName, resolvedPhoto)
+    }
   }
 
   fun endCall() {
+    callService?.let { CallNotificationManager.cancelAllCallNotifications(it) }
     try {
       currentCall?.disconnect()
     } catch (_: Exception) {}
@@ -272,9 +368,11 @@ object InCallManager {
   }
 
   private fun endCallState() {
+    callService?.let { CallNotificationManager.cancelAllCallNotifications(it) }
     timerJob?.cancel()
     timerJob = null
     currentCall = null
+    wasRingingBeforeDisconnect = false
     _activeCall.value = null
   }
 }

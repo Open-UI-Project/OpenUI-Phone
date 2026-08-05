@@ -52,6 +52,20 @@ class MainActivity : ComponentActivity() {
     super.onCreate(savedInstanceState)
     enableEdgeToEdge()
 
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+      setShowWhenLocked(true)
+      setTurnScreenOn(true)
+    } else {
+      @Suppress("DEPRECATION")
+      window.addFlags(
+        android.view.WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+            android.view.WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
+            android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+      )
+    }
+
+    com.example.service.CallNotificationManager.setupNotificationChannels(this)
+
     setContent {
       MyApplicationTheme {
         val context = LocalContext.current
@@ -83,13 +97,16 @@ class MainActivity : ComponentActivity() {
   }
 
   private fun hasRequiredPermissions(): Boolean {
-    val permissions = listOf(
+    val permissions = mutableListOf(
       Manifest.permission.READ_CALL_LOG,
       Manifest.permission.WRITE_CALL_LOG,
       Manifest.permission.READ_CONTACTS,
       Manifest.permission.CALL_PHONE,
       Manifest.permission.READ_PHONE_STATE
     )
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      permissions.add(Manifest.permission.POST_NOTIFICATIONS)
+    }
     return permissions.all { ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED }
   }
 
@@ -109,6 +126,10 @@ class MainActivity : ComponentActivity() {
     }
     if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_PHONE_STATE) != PackageManager.PERMISSION_GRANTED) {
       permissionsNeeded.add(Manifest.permission.READ_PHONE_STATE)
+    }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+      ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+      permissionsNeeded.add(Manifest.permission.POST_NOTIFICATIONS)
     }
 
     if (permissionsNeeded.isNotEmpty()) {
