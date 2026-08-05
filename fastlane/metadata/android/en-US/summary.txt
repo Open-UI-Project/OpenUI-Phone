@@ -1,3 +1,1 @@
-The Open UI Project aims to create free, open-source, and modern applications inspired by the user-friendly features of One UI, but without its proprietary limitations. All applications will be open-source and will not collect user data, and the development project will launch immediately with community involvement.
-
-Open UI — freedom, openness, and usability in a single project. 💙
+Modern open-source phone app inspired by One UI
