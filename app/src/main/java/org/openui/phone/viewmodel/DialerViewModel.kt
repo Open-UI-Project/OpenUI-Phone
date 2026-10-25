@@ -4,10 +4,14 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.database.ContentObserver
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.provider.CallLog
+import android.provider.ContactsContract
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -48,6 +52,28 @@ class DialerViewModel : ViewModel() {
   private val _contacts = MutableStateFlow<List<ContactItem>>(emptyList())
   val contacts: StateFlow<List<ContactItem>> = _contacts.asStateFlow()
 
+  private var contentObserverRegistered = false
+
+  fun registerContentObservers(context: Context) {
+    if (contentObserverRegistered) return
+    contentObserverRegistered = true
+    val resolver = context.applicationContext.contentResolver
+    val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+      override fun onChange(selfChange: Boolean) {
+        loadContacts(context.applicationContext)
+        loadCallLogs(context.applicationContext)
+      }
+    }
+    try {
+      resolver.registerContentObserver(ContactsContract.Contacts.CONTENT_URI, true, observer)
+      resolver.registerContentObserver(ContactsContract.CommonDataKinds.Phone.CONTENT_URI, true, observer)
+      resolver.registerContentObserver(CallLog.Calls.CONTENT_URI, true, observer)
+      try {
+        resolver.registerContentObserver(Uri.parse("content://icc/adn"), true, observer)
+      } catch (_: Exception) {}
+    } catch (_: Exception) {}
+  }
+
   fun loadCallLogs(context: Context) {
     if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALL_LOG) != PackageManager.PERMISSION_GRANTED) {
       return
@@ -79,6 +105,19 @@ class DialerViewModel : ViewModel() {
         val nowCal = Calendar.getInstance()
         val yesterdayCal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }
 
+        val contactsMap = mutableMapOf<String, String>()
+        for (c in _contacts.value) {
+          val clean = c.number.filter { it.isDigit() || it == '+' }
+          if (clean.isNotBlank()) {
+            contactsMap[clean] = c.name
+            if (clean.length >= 7) {
+              contactsMap[clean.takeLast(7)] = c.name
+            }
+          }
+        }
+
+        val lookupCache = mutableMapOf<String, Pair<String?, String?>>()
+
         cursor?.use { c ->
           val idIdx = c.getColumnIndex(CallLog.Calls._ID)
           val nameIdx = c.getColumnIndex(CallLog.Calls.CACHED_NAME)
@@ -91,16 +130,60 @@ class DialerViewModel : ViewModel() {
             val id = if (idIdx >= 0) c.getLong(idIdx) else System.currentTimeMillis()
             val number = if (numIdx >= 0) (c.getString(numIdx) ?: "") else ""
             var name = if (nameIdx >= 0) c.getString(nameIdx) else null
+            var photoUri: String? = null
 
-            if (name.isNullOrBlank() && number.isNotBlank()) {
-              val cleanNum = number.replace(Regex("[^0-9+]"), "")
-              name = _contacts.value.firstOrNull { 
-                it.number.replace(Regex("[^0-9+]"), "") == cleanNum 
-              }?.name
+            val cleanNum = number.filter { it.isDigit() || it == '+' }
+
+            if ((name.isNullOrBlank() || name == number) && number.isNotBlank()) {
+              if (contactsMap.containsKey(cleanNum)) {
+                name = contactsMap[cleanNum]
+              } else if (cleanNum.length >= 7 && contactsMap.containsKey(cleanNum.takeLast(7))) {
+                name = contactsMap[cleanNum.takeLast(7)]
+              }
             }
-            if (name.isNullOrBlank()) {
-              name = if (number.isNotBlank()) number else "Неизвестно"
+
+            if ((name.isNullOrBlank() || name == number) && number.isNotBlank()) {
+              if (lookupCache.containsKey(number)) {
+                val cached = lookupCache[number]
+                if (cached?.first != null) {
+                  name = cached.first
+                  photoUri = cached.second
+                }
+              } else {
+                try {
+                  val lookupUri = Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(number))
+                  val lookupCursor = context.contentResolver.query(
+                    lookupUri,
+                    arrayOf(
+                      ContactsContract.PhoneLookup.DISPLAY_NAME,
+                      ContactsContract.PhoneLookup.PHOTO_URI
+                    ),
+                    null,
+                    null,
+                    null
+                  )
+                  lookupCursor?.use { lc ->
+                    if (lc.moveToFirst()) {
+                      val dNameIdx = lc.getColumnIndex(ContactsContract.PhoneLookup.DISPLAY_NAME)
+                      val pUriIdx = lc.getColumnIndex(ContactsContract.PhoneLookup.PHOTO_URI)
+                      val resolved = if (dNameIdx >= 0) lc.getString(dNameIdx) else null
+                      val photo = if (pUriIdx >= 0) lc.getString(pUriIdx) else null
+                      lookupCache[number] = Pair(resolved, photo)
+                      if (!resolved.isNullOrBlank()) {
+                        name = resolved
+                        photoUri = photo
+                      }
+                    } else {
+                      lookupCache[number] = Pair(null, null)
+                    }
+                  }
+                } catch (_: Exception) {
+                  lookupCache[number] = Pair(null, null)
+                }
+              }
             }
+
+            val finalName = if (!name.isNullOrBlank()) name!! else if (number.isNotBlank()) number else "Неизвестно"
 
             val callType = if (typeIdx >= 0) c.getInt(typeIdx) else CallLog.Calls.INCOMING_TYPE
             val timestamp = if (dateIdx >= 0) c.getLong(dateIdx) else System.currentTimeMillis()
@@ -131,7 +214,7 @@ class DialerViewModel : ViewModel() {
             rawList.add(
               RecentCall(
                 id = id,
-                name = name,
+                name = finalName,
                 number = number,
                 time = timeStr,
                 dateGroup = dateGroup,
@@ -139,7 +222,8 @@ class DialerViewModel : ViewModel() {
                 callTypeDetails = callTypeDetails,
                 phoneType = "Мобильный",
                 isIncoming = isIncoming,
-                isMissed = isMissed
+                isMissed = isMissed,
+                photoUri = photoUri
               )
             )
           }
@@ -156,8 +240,7 @@ class DialerViewModel : ViewModel() {
         }
 
         _recents.value = groupedList
-      } catch (_: Exception) {
-      }
+      } catch (_: Exception) {}
     }
   }
 
@@ -173,29 +256,29 @@ class DialerViewModel : ViewModel() {
 
     viewModelScope.launch(Dispatchers.IO) {
       try {
+        val list = mutableListOf<ContactItem>()
+        val seenNumbers = mutableSetOf<String>()
+
         val cursor = context.contentResolver.query(
-          android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+          ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
           arrayOf(
-            android.provider.ContactsContract.CommonDataKinds.Phone.CONTACT_ID,
-            android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
-            android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER,
-            android.provider.ContactsContract.CommonDataKinds.Phone.STARRED,
-            android.provider.ContactsContract.CommonDataKinds.Phone.PHOTO_URI
+            ContactsContract.CommonDataKinds.Phone.CONTACT_ID,
+            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+            ContactsContract.CommonDataKinds.Phone.NUMBER,
+            ContactsContract.CommonDataKinds.Phone.STARRED,
+            ContactsContract.CommonDataKinds.Phone.PHOTO_URI
           ),
           null,
           null,
-          "${android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} ASC"
+          "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} ASC"
         )
 
         cursor?.use { c ->
-          val idIdx = c.getColumnIndex(android.provider.ContactsContract.CommonDataKinds.Phone.CONTACT_ID)
-          val nameIdx = c.getColumnIndex(android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
-          val numIdx = c.getColumnIndex(android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER)
-          val starIdx = c.getColumnIndex(android.provider.ContactsContract.CommonDataKinds.Phone.STARRED)
-          val photoIdx = c.getColumnIndex(android.provider.ContactsContract.CommonDataKinds.Phone.PHOTO_URI)
-
-          val list = mutableListOf<ContactItem>()
-          val seenNumbers = mutableSetOf<String>()
+          val idIdx = c.getColumnIndex(ContactsContract.CommonDataKinds.Phone.CONTACT_ID)
+          val nameIdx = c.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+          val numIdx = c.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+          val starIdx = c.getColumnIndex(ContactsContract.CommonDataKinds.Phone.STARRED)
+          val photoIdx = c.getColumnIndex(ContactsContract.CommonDataKinds.Phone.PHOTO_URI)
 
           while (c.moveToNext()) {
             val id = if (idIdx >= 0) c.getLong(idIdx) else System.currentTimeMillis()
@@ -212,11 +295,41 @@ class DialerViewModel : ViewModel() {
               list.add(ContactItem(id, name, number, isFavorite = isStarred, photoUri = photoUri))
             }
           }
-
-          _contacts.value = list
         }
-      } catch (_: Exception) {
-      }
+
+        try {
+          val simUris = listOf(
+            Uri.parse("content://icc/adn"),
+            Uri.parse("content://sim/adn")
+          )
+          for (simUri in simUris) {
+            val simCursor = context.contentResolver.query(simUri, null, null, null, null)
+            simCursor?.use { sc ->
+              val nameCol = if (sc.getColumnIndex("name") >= 0) sc.getColumnIndex("name") else sc.getColumnIndex("tag")
+              val numCol = sc.getColumnIndex("number")
+              val idCol = sc.getColumnIndex("_id")
+
+              while (sc.moveToNext()) {
+                val simName = if (nameCol >= 0) sc.getString(nameCol) else null
+                val simNumber = if (numCol >= 0) sc.getString(numCol) else null
+                val simId = if (idCol >= 0) sc.getLong(idCol) else System.currentTimeMillis()
+
+                if (!simName.isNullOrBlank() && !simNumber.isNullOrBlank()) {
+                  val cleanNum = simNumber.replace(Regex("[^0-9+]"), "")
+                  if (cleanNum.isNotEmpty() && !seenNumbers.contains(cleanNum)) {
+                    seenNumbers.add(cleanNum)
+                    list.add(ContactItem(simId, simName, simNumber, isFavorite = false, photoUri = null))
+                  }
+                }
+              }
+            }
+          }
+        } catch (_: Exception) {}
+
+        list.sortBy { it.name.lowercase(Locale.getDefault()) }
+        _contacts.value = list
+        loadCallLogs(context)
+      } catch (_: Exception) {}
     }
   }
 
@@ -278,9 +391,11 @@ class DialerViewModel : ViewModel() {
       "#" -> ToneGenerator.TONE_DTMF_P
       else -> ToneGenerator.TONE_PROP_BEEP
     }
-    try {
-      toneGenerator?.startTone(tone, 80)
-    } catch (_: Exception) {}
+    viewModelScope.launch(Dispatchers.Default) {
+      try {
+        toneGenerator?.startTone(tone, 70)
+      } catch (_: Exception) {}
+    }
   }
 
   private fun playDeleteTone(context: Context? = null) {
@@ -291,9 +406,11 @@ class DialerViewModel : ViewModel() {
       }
     }
 
-    try {
-      toneGenerator?.startTone(ToneGenerator.TONE_PROP_BEEP, 50)
-    } catch (_: Exception) {}
+    viewModelScope.launch(Dispatchers.Default) {
+      try {
+        toneGenerator?.startTone(ToneGenerator.TONE_PROP_BEEP, 40)
+      } catch (_: Exception) {}
+    }
   }
 
   override fun onCleared() {
@@ -304,20 +421,48 @@ class DialerViewModel : ViewModel() {
   }
 
   private val tabStack = java.util.ArrayDeque<DialerTab>()
+  private var appContext: Context? = null
+
+  fun initPreferences(context: Context) {
+    appContext = context.applicationContext
+    val prefs = context.applicationContext.getSharedPreferences("openui_phone_prefs", Context.MODE_PRIVATE)
+    val savedTabName = prefs.getString("last_selected_tab", null)
+    if (savedTabName != null) {
+      try {
+        val tab = DialerTab.valueOf(savedTabName)
+        _selectedTab.value = tab
+      } catch (_: Exception) {}
+    }
+  }
+
+  private fun saveTabPreference(tab: DialerTab) {
+    appContext?.let { ctx ->
+      try {
+        ctx.getSharedPreferences("openui_phone_prefs", Context.MODE_PRIVATE)
+          .edit()
+          .putString("last_selected_tab", tab.name)
+          .apply()
+      } catch (_: Exception) {}
+    }
+  }
 
   fun selectTab(tab: DialerTab) {
     if (_selectedTab.value != tab) {
       tabStack.push(_selectedTab.value)
       _selectedTab.value = tab
+      saveTabPreference(tab)
     }
   }
 
   fun navigateBack(): Boolean {
     if (tabStack.isNotEmpty()) {
-      _selectedTab.value = tabStack.pop()
+      val targetTab = tabStack.pop()
+      _selectedTab.value = targetTab
+      saveTabPreference(targetTab)
       return true
     } else if (_selectedTab.value != DialerTab.RECENTS) {
       _selectedTab.value = DialerTab.RECENTS
+      saveTabPreference(DialerTab.RECENTS)
       return true
     }
     return false
@@ -329,7 +474,7 @@ class DialerViewModel : ViewModel() {
 
   fun selectNumber(number: String) {
     _rawNumber.value = number
-    _selectedTab.value = DialerTab.DIALPAD
+    selectTab(DialerTab.DIALPAD)
   }
 
   fun onCallClick(context: Context) {

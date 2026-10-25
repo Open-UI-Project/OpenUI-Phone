@@ -1,8 +1,10 @@
 package org.openui.phone.model
 
 import androidx.annotation.StringRes
+import androidx.compose.runtime.Immutable
 import org.openui.phone.R
 
+@Immutable
 data class DialpadButtonData(
   val digit: String,
   val latinT9: String = "",
@@ -34,6 +36,7 @@ enum class DialerTab(@StringRes val titleRes: Int) {
   CONTACTS(R.string.tab_contacts)
 }
 
+@Immutable
 data class RecentCall(
   val id: Long,
   val name: String,
@@ -54,6 +57,7 @@ data class RecentCall(
     get() = name.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?"
 }
 
+@Immutable
 data class ContactItem(
   val id: Long,
   val name: String,
@@ -70,7 +74,9 @@ data class ContactItem(
       .joinToString("")
 }
 
+@Immutable
 sealed class CallStatus {
   object Idle : CallStatus()
   data class Calling(val number: String, val name: String? = null) : CallStatus()
 }
+

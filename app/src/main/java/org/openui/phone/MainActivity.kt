@@ -5,21 +5,25 @@ import android.app.role.RoleManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.telecom.TelecomManager
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
+import org.openui.phone.service.InCallManager
 import org.openui.phone.ui.screen.DialerScreen
 import org.openui.phone.ui.theme.MyApplicationTheme
 import org.openui.phone.viewmodel.DialerViewModel
@@ -35,7 +39,9 @@ class MainActivity : ComponentActivity() {
   ) { _ ->
     viewModel.loadCallLogs(this)
     viewModel.loadContacts(this)
-    requestDefaultDialerRole(forcePrompt = false)
+    viewModel.registerContentObservers(this)
+    requestDefaultDialerRole(forcePrompt = true)
+    checkOverlayPermission()
   }
 
   private val requestDefaultDialerLauncher = registerForActivityResult(
@@ -46,24 +52,37 @@ class MainActivity : ComponentActivity() {
     if (isDefaultDialer()) {
       android.widget.Toast.makeText(this, getString(R.string.app_set_default_success), android.widget.Toast.LENGTH_SHORT).show()
     }
+    checkOverlayPermission()
   }
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
-    // Edge to edge enabled
+    InCallManager.init(this)
+    viewModel.initPreferences(this)
     enableEdgeToEdge()
 
+    lifecycleScope.launch {
+      InCallManager.activeCall.collect { state ->
+        if (state != null) {
+          enableLockScreenFlags()
+        } else {
+          disableLockScreenFlags()
+        }
+      }
+    }
+
     org.openui.phone.service.CallNotificationManager.setupNotificationChannels(this)
+    org.openui.phone.ui.theme.ThemeManager.init(this)
+    handleAnswerIntent(intent)
+    handleDialOrCallIntent(intent)
 
     setContent {
       MyApplicationTheme {
-        val context = LocalContext.current
-
         LaunchedEffect(Unit) {
           if (!hasRequiredPermissions()) {
             requestRequiredPermissions()
           } else {
-            requestDefaultDialerRole(forcePrompt = false)
+            requestDefaultDialerRole(forcePrompt = true)
           }
         }
 
@@ -72,17 +91,105 @@ class MainActivity : ComponentActivity() {
         ) {
           DialerScreen(
             viewModel = viewModel,
-            onRequestDefaultDialer = { requestDefaultDialerRole(forcePrompt = true) }
+            onRequestDefaultDialer = {
+              requestDefaultDialerRole(forcePrompt = true)
+              checkOverlayPermission(forcePrompt = true)
+            }
           )
         }
       }
     }
   }
 
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    setIntent(intent)
+    if (InCallManager.activeCall.value != null) {
+      enableLockScreenFlags()
+    }
+    handleAnswerIntent(intent)
+    handleDialOrCallIntent(intent)
+  }
+
+  private fun handleAnswerIntent(intent: Intent?) {
+    if (intent?.action == "ACTION_ANSWER_CALL") {
+      InCallManager.answerCall()
+    }
+  }
+
+  private fun handleDialOrCallIntent(intent: Intent?) {
+    if (intent == null || intent.getBooleanExtra("handled_dial_intent", false)) return
+    intent.putExtra("handled_dial_intent", true)
+
+    val action = intent.action ?: return
+    val data: Uri? = intent.data
+
+    var phoneNumber = data?.schemeSpecificPart
+    if (phoneNumber.isNullOrEmpty() && intent.hasExtra(Intent.EXTRA_PHONE_NUMBER)) {
+      phoneNumber = intent.getStringExtra(Intent.EXTRA_PHONE_NUMBER)
+    }
+
+    if (!phoneNumber.isNullOrEmpty()) {
+      val decodedNumber = Uri.decode(phoneNumber).trim()
+      if (action == Intent.ACTION_CALL) {
+        viewModel.initiateCall(decodedNumber, context = this)
+      } else if (action == Intent.ACTION_DIAL || action == Intent.ACTION_VIEW) {
+        viewModel.selectNumber(decodedNumber)
+      }
+    }
+  }
+
+  private fun enableLockScreenFlags() {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+      setShowWhenLocked(true)
+      setTurnScreenOn(true)
+    } else {
+      @Suppress("DEPRECATION")
+      window.addFlags(
+        WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+        WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
+        WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
+        WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD
+      )
+    }
+  }
+
+  private fun disableLockScreenFlags() {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+      setShowWhenLocked(false)
+      setTurnScreenOn(false)
+    } else {
+      @Suppress("DEPRECATION")
+      window.clearFlags(
+        WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+        WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
+        WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
+        WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD
+      )
+    }
+  }
+
+  private fun checkOverlayPermission(forcePrompt: Boolean = false) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
+      if (forcePrompt) {
+        try {
+          val intent = Intent(
+            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+            Uri.parse("package:$packageName")
+          )
+          startActivity(intent)
+        } catch (_: Exception) {}
+      }
+    }
+  }
+
   override fun onResume() {
     super.onResume()
-    viewModel.loadCallLogs(this)
-    viewModel.loadContacts(this)
+    if (hasRequiredPermissions()) {
+      viewModel.registerContentObservers(this)
+      viewModel.loadCallLogs(this)
+      viewModel.loadContacts(this)
+    }
   }
 
   private fun hasRequiredPermissions(): Boolean {

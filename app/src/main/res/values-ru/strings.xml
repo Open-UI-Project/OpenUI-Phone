@@ -12,7 +12,8 @@
     <string name="favorites">Избранное</string>
     <string name="add_favorites_prompt">Добавьте избранные контакты</string>
     <string name="all_contacts">Все контакты</string>
-    <string name="no_contacts">Контакты не найдены</string>
+    <string name="no_contacts">Нет контактов</string>
+    <string name="no_contacts_sub">В вашей телефонной книге пока нет сохранённых контактов.</string>
     <string name="no_results">Ничего не найдено</string>
     <string name="recents_history">Журнал вызовов</string>
     <string name="no_recent_calls">Журнал вызовов пуст</string>

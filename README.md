@@ -1,4 +1,4 @@
-# Open UI Phone 📱 (v2.0.1)
+# Open UI Phone 📱 (v2.0.2)
 
 <p align="center">
   <img src="openuiproject/openuiproject.png" width="128" height="128" alt="Open UI Project Logo" />
@@ -16,7 +16,7 @@
 
 ### 🌟 О проекте
 
-**Open UI Phone** (v2.0.1) — это открытое приложение для звонков (диалер) на Android, созданное с акцентом на плавность, минимализм и удобство в стиле **Samsung One UI 8.5**. 
+**Open UI Phone** (v2.0.2) — это открытое приложение для звонков (диалер) на Android, созданное с акцентом на плавность, минимализм и удобство в стиле **Samsung One UI 8.5**. 
 
 Приложение спроектировано как полностью независимое, чистое и открытое решение без проприетарных сервисов Google, без скрытой аналитики и без встроенной рекламы.
 
@@ -43,7 +43,7 @@
 
 ### 🌟 About The Project
 
-**Open UI Phone** (v2.0.1) is an open-source Android dialer application crafted with an emphasis on fluid animations, clean design, and ergonomics inspired by **Samsung One UI 8.5**.
+**Open UI Phone** (v2.0.2) is an open-source Android dialer application crafted with an emphasis on fluid animations, clean design, and ergonomics inspired by **Samsung One UI 8.5**.
 
 Designed as a completely independent, clean, and open-source solution free of proprietary Google services, analytics, or ads.
 

@@ -1,16 +1,25 @@
 package org.openui.phone.service
 
+import android.app.role.RoleManager
 import android.content.Context
 import android.content.Intent
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.net.Uri
+import android.os.Build
+import android.os.PowerManager
 import android.provider.ContactsContract
 import android.telecom.Call
 import android.telecom.CallAudioState
 import android.telecom.InCallService
+import android.telecom.TelecomManager
+import android.util.Log
 import androidx.core.content.ContextCompat
+import org.openui.phone.MainActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -23,7 +32,7 @@ data class ActiveCallState(
   val name: String = "",
   val phoneType: String = "Мобильный телефон",
   val photoUri: String? = null,
-  val state: Int = Call.STATE_DIALING, // Call.STATE_CONNECTING, Call.STATE_ACTIVE, Call.STATE_DISCONNECTED
+  val state: Int = Call.STATE_DIALING,
   val durationSeconds: Long = 0L,
   val isMuted: Boolean = false,
   val isSpeakerOn: Boolean = false,
@@ -44,13 +53,21 @@ object InCallManager {
   private var pendingName: String? = null
   private var pendingPhotoUri: String? = null
   private var wasRingingBeforeDisconnect = false
-  private val scope = CoroutineScope(Dispatchers.Main + Job())
+  private val scope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
+
+  private var cpuWakeLock: PowerManager.WakeLock? = null
+  private var proximityWakeLock: PowerManager.WakeLock? = null
+  private var appContext: Context? = null
 
   private val callCallback = object : Call.Callback() {
     override fun onStateChanged(call: Call, state: Int) {
       super.onStateChanged(call, state)
       handleCallStateChange(call, state)
     }
+  }
+
+  fun init(context: Context) {
+    appContext = context.applicationContext
   }
 
   fun registerCallService(service: InCallService) {
@@ -106,7 +123,10 @@ object InCallManager {
     if (currentCall == call) {
       call.unregisterCallback(callCallback)
       currentCall = null
-      endCallState()
+      scope.launch {
+        delay(1200)
+        endCallState()
+      }
     }
   }
 
@@ -135,6 +155,93 @@ object InCallManager {
     }
   }
 
+  private fun acquireCpuWakeLock(context: Context?) {
+    val ctx = context ?: callService ?: appContext ?: return
+    if (cpuWakeLock == null || cpuWakeLock?.isHeld == false) {
+      try {
+        val powerManager = ctx.applicationContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        cpuWakeLock = powerManager?.newWakeLock(
+          PowerManager.PARTIAL_WAKE_LOCK,
+          "OpenUI:CpuWakeLock"
+        )?.apply {
+          setReferenceCounted(false)
+          acquire(2 * 60 * 60 * 1000L)
+        }
+      } catch (_: Exception) {}
+    }
+  }
+
+  private fun releaseCpuWakeLock() {
+    try {
+      if (cpuWakeLock?.isHeld == true) {
+        cpuWakeLock?.release()
+      }
+    } catch (_: Exception) {}
+    cpuWakeLock = null
+  }
+
+  fun updateProximitySensor(isSpeakerOn: Boolean, isBluetoothOn: Boolean) {
+    val ctx = callService ?: appContext ?: return
+    val state = _activeCall.value?.state
+    val isCallOngoing = state == Call.STATE_ACTIVE || state == Call.STATE_DIALING || state == Call.STATE_CONNECTING
+    val shouldTurnOffScreen = isCallOngoing && !isSpeakerOn && !isBluetoothOn
+
+    if (shouldTurnOffScreen) {
+      acquireProximityWakeLock(ctx)
+    } else {
+      releaseProximityWakeLock()
+    }
+  }
+
+  private fun acquireProximityWakeLock(context: Context) {
+    try {
+      val pm = context.applicationContext.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
+      if (pm.isWakeLockLevelSupported(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK)) {
+        if (proximityWakeLock == null) {
+          proximityWakeLock = pm.newWakeLock(
+            PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK,
+            "OpenUI:ProximityScreenOff"
+          ).apply {
+            setReferenceCounted(false)
+          }
+        }
+        if (proximityWakeLock?.isHeld == false) {
+          proximityWakeLock?.acquire()
+        }
+      }
+    } catch (_: Exception) {}
+  }
+
+  private fun releaseProximityWakeLock() {
+    try {
+      if (proximityWakeLock?.isHeld == true) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+          proximityWakeLock?.release(PowerManager.RELEASE_FLAG_WAIT_FOR_NO_PROXIMITY)
+        } else {
+          proximityWakeLock?.release()
+        }
+      }
+    } catch (_: Exception) {
+      try {
+        if (proximityWakeLock?.isHeld == true) {
+          proximityWakeLock?.release()
+        }
+      } catch (_: Exception) {}
+    }
+    proximityWakeLock = null
+  }
+
+  private fun playEndCallTone() {
+    scope.launch(Dispatchers.Default) {
+      try {
+        val generator = ToneGenerator(AudioManager.STREAM_VOICE_CALL, 80)
+        generator.startTone(ToneGenerator.TONE_PROP_PROMPT, 200)
+        delay(260)
+        generator.release()
+      } catch (_: Exception) {}
+    }
+  }
+
   fun updateAudioState(audioState: CallAudioState) {
     val isMuted = audioState.isMuted
     val route = audioState.route
@@ -160,18 +267,16 @@ object InCallManager {
         bluetoothDeviceName = btName
       )
     }
+    updateProximitySensor(isSpeakerOn = isSpeaker, isBluetoothOn = isBt)
   }
 
   private fun handleCallStateChange(call: Call, state: Int) {
-    _activeCall.update { current ->
-      current?.copy(state = state)
-    }
-
     val activeState = _activeCall.value
-    val context = callService
+    val context = callService ?: appContext
 
     if (state == Call.STATE_RINGING) {
       wasRingingBeforeDisconnect = true
+      _activeCall.update { it?.copy(state = state) }
       if (context != null && activeState != null) {
         CallNotificationManager.showIncomingCallNotification(
           context = context,
@@ -180,13 +285,58 @@ object InCallManager {
           photoUri = activeState.photoUri
         )
       }
+      context?.let { ctx ->
+        val km = ctx.getSystemService(Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
+        val isDeviceLocked = km?.isKeyguardLocked == true
+        if (isDeviceLocked) {
+          try {
+            val intent = Intent(ctx, org.openui.phone.MainActivity::class.java).apply {
+              action = "ACTION_INCOMING_CALL"
+              addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+              )
+            }
+            ctx.startActivity(intent)
+          } catch (_: Exception) {}
+        }
+      }
+    } else if (state == Call.STATE_DIALING || state == Call.STATE_CONNECTING) {
+      _activeCall.update { it?.copy(state = state) }
+      updateProximitySensor(
+        isSpeakerOn = _activeCall.value?.isSpeakerOn ?: false,
+        isBluetoothOn = _activeCall.value?.isBluetoothConnected ?: false
+      )
+      if (context != null && activeState != null) {
+        CallNotificationManager.showActiveCallNotification(
+          context = context,
+          number = activeState.number,
+          name = activeState.name,
+          durationSec = 0L,
+          statusLabel = "Набор номера..."
+        )
+      }
     } else if (state == Call.STATE_ACTIVE) {
       wasRingingBeforeDisconnect = false
-      if (context != null) {
-        CallNotificationManager.cancelIncomingNotification(context)
-      }
+      _activeCall.update { it?.copy(state = Call.STATE_ACTIVE) }
       startDurationTimer()
+      acquireCpuWakeLock(context)
+      updateProximitySensor(
+        isSpeakerOn = _activeCall.value?.isSpeakerOn ?: false,
+        isBluetoothOn = _activeCall.value?.isBluetoothConnected ?: false
+      )
+      if (context != null && activeState != null) {
+        CallNotificationManager.showActiveCallNotification(
+          context = context,
+          number = activeState.number,
+          name = activeState.name,
+          durationSec = activeState.durationSeconds
+        )
+      }
     } else if (state == Call.STATE_DISCONNECTED) {
+      playEndCallTone()
+      releaseProximityWakeLock()
       if (wasRingingBeforeDisconnect && context != null && activeState != null) {
         CallNotificationManager.showMissedCallNotification(
           context = context,
@@ -196,56 +346,93 @@ object InCallManager {
       } else if (context != null) {
         CallNotificationManager.cancelAllCallNotifications(context)
       }
-      endCallState()
+      _activeCall.update { it?.copy(state = Call.STATE_DISCONNECTED) }
+      scope.launch {
+        delay(1200)
+        endCallState()
+      }
+    }
+  }
+
+  fun isDefaultDialer(context: Context): Boolean {
+    return try {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        val roleManager = context.getSystemService(Context.ROLE_SERVICE) as? RoleManager
+        roleManager?.isRoleHeld(RoleManager.ROLE_DIALER) == true
+      } else {
+        val telecomManager = context.getSystemService(Context.TELECOM_SERVICE) as? TelecomManager
+        telecomManager?.defaultDialerPackage == context.packageName
+      }
+    } catch (_: Exception) {
+      false
     }
   }
 
   fun startOutgoingCall(context: Context, number: String, name: String?, photoUri: String? = null) {
-    val cleanNum = number.trim()
-    val (resolvedName, resolvedPhoto) = resolveContact(context, cleanNum)
-    val displayName = name ?: resolvedName ?: cleanNum
-    val finalPhoto = photoUri ?: resolvedPhoto
+    try {
+      val cleanNum = number.trim()
+      if (cleanNum.isBlank()) return
 
-    pendingName = displayName
-    pendingPhotoUri = finalPhoto
-    wasRingingBeforeDisconnect = false
+      val (resolvedName, resolvedPhoto) = resolveContact(context, cleanNum)
+      val displayName = name ?: resolvedName ?: cleanNum
+      val finalPhoto = photoUri ?: resolvedPhoto
 
-    _activeCall.value = ActiveCallState(
-      number = cleanNum,
-      name = displayName,
-      photoUri = finalPhoto,
-      state = Call.STATE_DIALING
-    )
+      pendingName = displayName
+      pendingPhotoUri = finalPhoto
+      wasRingingBeforeDisconnect = false
 
-    val uri = Uri.parse("tel:" + Uri.encode(cleanNum))
-    var callPlaced = false
+      val telecomManager = context.getSystemService(Context.TELECOM_SERVICE) as? TelecomManager
+      val hasCallPermission = ContextCompat.checkSelfPermission(
+        context,
+        android.Manifest.permission.CALL_PHONE
+      ) == android.content.pm.PackageManager.PERMISSION_GRANTED
 
-    if (ContextCompat.checkSelfPermission(context, android.Manifest.permission.CALL_PHONE) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-      val telecomManager = context.getSystemService(Context.TELECOM_SERVICE) as? android.telecom.TelecomManager
-      if (telecomManager != null) {
-        try {
-          telecomManager.placeCall(uri, null)
-          callPlaced = true
-        } catch (_: Exception) {}
-      }
-    }
-
-    if (!callPlaced) {
-      try {
-        val callIntent = Intent(Intent.ACTION_CALL).apply {
-          data = uri
-          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        context.startActivity(callIntent)
-      } catch (_: Exception) {
-        try {
-          val dialIntent = Intent(Intent.ACTION_DIAL).apply {
-            data = uri
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      val isDefault = isDefaultDialer(context)
+      if (!isDefault) {
+        if (context is MainActivity) {
+          context.requestDefaultDialerRole(forcePrompt = true)
+        } else {
+          appContext?.let { ctx ->
+            val mainIntent = Intent(ctx, MainActivity::class.java).apply {
+              addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            ctx.startActivity(mainIntent)
           }
-          context.startActivity(dialIntent)
-        } catch (_: Exception) {}
+        }
+        android.widget.Toast.makeText(
+          context,
+          "Для совершения вызовов установите Open UI приложением по умолчанию",
+          android.widget.Toast.LENGTH_LONG
+        ).show()
+        return
       }
+
+      _activeCall.value = ActiveCallState(
+        number = cleanNum,
+        name = displayName,
+        photoUri = finalPhoto,
+        state = Call.STATE_DIALING
+      )
+
+      CallNotificationManager.showActiveCallNotification(
+        context = context,
+        number = cleanNum,
+        name = displayName,
+        durationSec = 0L,
+        statusLabel = "Набор номера..."
+      )
+      acquireCpuWakeLock(context)
+
+      val uri = Uri.fromParts("tel", cleanNum, null)
+      val extras = android.os.Bundle().apply {
+        putBoolean(TelecomManager.EXTRA_START_CALL_WITH_SPEAKERPHONE, false)
+      }
+
+      if (telecomManager != null && hasCallPermission) {
+        telecomManager.placeCall(uri, extras)
+      }
+    } catch (e: Exception) {
+      Log.e("InCallManager", "Failed to start outgoing call: ${e.message}")
     }
   }
 
@@ -258,7 +445,8 @@ object InCallManager {
         val newDuration = current.durationSeconds + 1
         _activeCall.value = current.copy(durationSeconds = newDuration)
 
-        callService?.let { ctx ->
+        val notifContext = callService ?: appContext
+        notifContext?.let { ctx ->
           CallNotificationManager.showActiveCallNotification(
             context = ctx,
             number = current.number,
@@ -293,12 +481,19 @@ object InCallManager {
         audioRouteName = if (newSpeaker) "Динамик" else "Разговорный динамик"
       )
     }
+    updateProximitySensor(
+      isSpeakerOn = newSpeaker,
+      isBluetoothOn = _activeCall.value?.isBluetoothConnected ?: false
+    )
   }
 
   fun setAudioRoute(route: Int) {
     try {
       callService?.setAudioRoute(route)
     } catch (_: Exception) {}
+    val isSpk = route == CallAudioState.ROUTE_SPEAKER
+    val isBt = route == CallAudioState.ROUTE_BLUETOOTH
+    updateProximitySensor(isSpeakerOn = isSpk, isBluetoothOn = isBt)
   }
 
   fun sendDtmfDigit(digit: Char) {
@@ -316,18 +511,37 @@ object InCallManager {
   }
 
   fun answerCall() {
-    callService?.let { CallNotificationManager.cancelIncomingNotification(it) }
     try {
       currentCall?.answer(android.telecom.VideoProfile.STATE_AUDIO_ONLY)
     } catch (_: Exception) {}
     _activeCall.update { current ->
       current?.copy(state = Call.STATE_ACTIVE)
     }
+    acquireCpuWakeLock(callService)
+    updateProximitySensor(
+      isSpeakerOn = _activeCall.value?.isSpeakerOn ?: false,
+      isBluetoothOn = _activeCall.value?.isBluetoothConnected ?: false
+    )
+    val activeState = _activeCall.value
+    callService?.let { ctx ->
+      if (activeState != null) {
+        CallNotificationManager.showActiveCallNotification(
+          context = ctx,
+          number = activeState.number,
+          name = activeState.name,
+          durationSec = activeState.durationSeconds,
+          statusLabel = "Разговор (00:00)"
+        )
+      }
+    }
     startDurationTimer()
   }
 
   fun rejectCall() {
+    playEndCallTone()
+    releaseProximityWakeLock()
     callService?.let { CallNotificationManager.cancelIncomingNotification(it) }
+    appContext?.let { CallNotificationManager.cancelIncomingNotification(it) }
     try {
       currentCall?.reject(false, null)
     } catch (_: Exception) {
@@ -335,40 +549,38 @@ object InCallManager {
         currentCall?.disconnect()
       } catch (_: Exception) {}
     }
-    endCallState()
-  }
-
-  fun simulateIncomingCall(context: Context? = null, number: String = "+7 (999) 123-45-67", name: String? = "Алексей Смирнов") {
-    val ctx = context ?: callService
-    val (resolvedName, resolvedPhoto) = if (ctx != null) resolveContact(ctx, number) else Pair(null, null)
-    val displayName = name ?: resolvedName ?: number
-
-    pendingName = displayName
-    pendingPhotoUri = resolvedPhoto
-    wasRingingBeforeDisconnect = true
-
-    _activeCall.value = ActiveCallState(
-      number = number,
-      name = displayName,
-      photoUri = resolvedPhoto,
-      state = Call.STATE_RINGING
-    )
-
-    ctx?.let {
-      CallNotificationManager.showIncomingCallNotification(it, number, displayName, resolvedPhoto)
+    _activeCall.update { it?.copy(state = Call.STATE_DISCONNECTED) }
+    scope.launch {
+      delay(1200)
+      endCallState()
     }
   }
 
   fun endCall() {
-    callService?.let { CallNotificationManager.cancelAllCallNotifications(it) }
+    playEndCallTone()
+    releaseProximityWakeLock()
     try {
       currentCall?.disconnect()
     } catch (_: Exception) {}
-    endCallState()
+    _activeCall.update { it?.copy(state = Call.STATE_DISCONNECTED) }
+    scope.launch {
+      delay(1200)
+      endCallState()
+    }
   }
 
   private fun endCallState() {
-    callService?.let { CallNotificationManager.cancelAllCallNotifications(it) }
+    callService?.let {
+      if (it is CallService) {
+        it.stopCallForeground()
+      }
+      CallNotificationManager.cancelAllCallNotifications(it)
+    }
+    appContext?.let {
+      CallNotificationManager.cancelAllCallNotifications(it)
+    }
+    releaseCpuWakeLock()
+    releaseProximityWakeLock()
     timerJob?.cancel()
     timerJob = null
     currentCall = null

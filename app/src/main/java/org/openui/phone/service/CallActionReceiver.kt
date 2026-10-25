@@ -9,8 +9,14 @@ class CallActionReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
     when (intent.action) {
       ACTION_ANSWER -> {
-        CallNotificationManager.cancelIncomingNotification(context)
         InCallManager.answerCall()
+        try {
+          val activityIntent = Intent(context, org.openui.phone.MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            action = "ACTION_ANSWER_CALL"
+          }
+          context.startActivity(activityIntent)
+        } catch (_: Exception) {}
       }
       ACTION_REJECT -> {
         CallNotificationManager.cancelIncomingNotification(context)

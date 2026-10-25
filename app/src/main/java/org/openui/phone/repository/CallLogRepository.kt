@@ -3,7 +3,9 @@ package org.openui.phone.repository
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.provider.CallLog
+import android.provider.ContactsContract
 import androidx.core.content.ContextCompat
 import org.openui.phone.model.RecentCall
 import kotlinx.coroutines.Dispatchers
@@ -50,6 +52,8 @@ class CallLogRepositoryImpl : CallLogRepository {
                 "${CallLog.Calls.DATE} DESC"
             )
 
+            val nameLookupCache = mutableMapOf<String, Pair<String?, String?>>()
+
             cursor?.use { c ->
                 val idIdx = c.getColumnIndex(CallLog.Calls._ID)
                 val numIdx = c.getColumnIndex(CallLog.Calls.NUMBER)
@@ -66,10 +70,47 @@ class CallLogRepositoryImpl : CallLogRepository {
                     val id = if (idIdx >= 0) c.getLong(idIdx) else System.currentTimeMillis()
                     val number = if (numIdx >= 0) (c.getString(numIdx) ?: "") else ""
                     var name = if (nameIdx >= 0) c.getString(nameIdx) else null
+                    var photoUri: String? = null
 
-                    if (name.isNullOrBlank()) {
-                        name = if (number.isNotBlank()) number else "Неизвестно"
+                    if ((name.isNullOrBlank() || name == number) && number.isNotBlank()) {
+                        if (nameLookupCache.containsKey(number)) {
+                            val cached = nameLookupCache[number]
+                            if (cached?.first != null) {
+                                name = cached.first
+                                photoUri = cached.second
+                            }
+                        } else {
+                            try {
+                                val lookupUri = Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(number))
+                                val lookupCursor = contentResolver.query(
+                                    lookupUri,
+                                    arrayOf(ContactsContract.PhoneLookup.DISPLAY_NAME, ContactsContract.PhoneLookup.PHOTO_URI),
+                                    null,
+                                    null,
+                                    null
+                                )
+                                lookupCursor?.use { lc ->
+                                    if (lc.moveToFirst()) {
+                                        val dNameIdx = lc.getColumnIndex(ContactsContract.PhoneLookup.DISPLAY_NAME)
+                                        val pUriIdx = lc.getColumnIndex(ContactsContract.PhoneLookup.PHOTO_URI)
+                                        val resolved = if (dNameIdx >= 0) lc.getString(dNameIdx) else null
+                                        val photo = if (pUriIdx >= 0) lc.getString(pUriIdx) else null
+                                        nameLookupCache[number] = Pair(resolved, photo)
+                                        if (!resolved.isNullOrBlank()) {
+                                            name = resolved
+                                            photoUri = photo
+                                        }
+                                    } else {
+                                        nameLookupCache[number] = Pair(null, null)
+                                    }
+                                }
+                            } catch (_: Exception) {
+                                nameLookupCache[number] = Pair(null, null)
+                            }
+                        }
                     }
+
+                    val finalName = if (!name.isNullOrBlank()) name!! else if (number.isNotBlank()) number else "Неизвестно"
 
                     val callType = if (typeIdx >= 0) c.getInt(typeIdx) else CallLog.Calls.INCOMING_TYPE
                     val timestamp = if (dateIdx >= 0) c.getLong(dateIdx) else System.currentTimeMillis()
@@ -104,7 +145,7 @@ class CallLogRepositoryImpl : CallLogRepository {
                     callList.add(
                         RecentCall(
                             id = id,
-                            name = name,
+                            name = finalName,
                             number = number,
                             time = timeStr,
                             dateGroup = dateGroup,
@@ -112,13 +153,13 @@ class CallLogRepositoryImpl : CallLogRepository {
                             callTypeDetails = callTypeDetails,
                             phoneType = "Мобильный",
                             isIncoming = isIncoming,
-                            isMissed = isMissed
+                            isMissed = isMissed,
+                            photoUri = photoUri
                         )
                     )
                 }
             }
-        } catch (_: Exception) {
-        }
+        } catch (_: Exception) {}
 
         emit(callList)
     }.flowOn(Dispatchers.IO)

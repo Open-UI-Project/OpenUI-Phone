@@ -12,7 +12,8 @@
     <string name="favorites">Favorites</string>
     <string name="add_favorites_prompt">Add favorite contacts</string>
     <string name="all_contacts">All Contacts</string>
-    <string name="no_contacts">No contacts found</string>
+    <string name="no_contacts">No contacts</string>
+    <string name="no_contacts_sub">There are no contacts in your phone book.</string>
     <string name="no_results">No results found</string>
     <string name="recents_history">Call History</string>
     <string name="no_recent_calls">Call history is empty</string>

@@ -2,17 +2,23 @@ package org.openui.phone.ui.screen
 
 import androidx.activity.compose.BackHandler
 import org.openui.phone.service.InCallManager
+import org.openui.phone.ui.components.FloatingIncomingCallBanner
 
 import android.content.Intent
 import android.net.Uri
 import android.provider.ContactsContract
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -73,7 +79,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import org.openui.phone.R
 import org.openui.phone.model.DialerTab
 import org.openui.phone.ui.components.CallButton
-import org.openui.phone.ui.components.CallStatusModal
 import org.openui.phone.ui.components.ContactsScreen
 import org.openui.phone.ui.components.DialpadGrid
 import org.openui.phone.ui.components.IslandNavigationBar
@@ -82,6 +87,8 @@ import org.openui.phone.ui.components.RecentsScreen
 import org.openui.phone.ui.theme.DarkBackground
 import org.openui.phone.ui.theme.LightBackground
 import org.openui.phone.ui.theme.PureBlackBackground
+import org.openui.phone.ui.theme.AppThemeMode
+import org.openui.phone.ui.theme.LocalAppThemeMode
 import org.openui.phone.viewmodel.DialerViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -95,23 +102,34 @@ fun DialerScreen(
   val isDark = isSystemInDarkTheme()
   val rawNumber by viewModel.rawNumber.collectAsStateWithLifecycle()
   val selectedTab by viewModel.selectedTab.collectAsStateWithLifecycle()
-  val callStatus by viewModel.callStatus.collectAsStateWithLifecycle()
   val recents by viewModel.recents.collectAsStateWithLifecycle()
   val contacts by viewModel.contacts.collectAsStateWithLifecycle()
 
   var isMenuExpanded by remember { mutableStateOf(false) }
   var showAboutDialog by remember { mutableStateOf(false) }
-  var isCallMinimized by remember { mutableStateOf(false) }
+  var showSettingsDialog by remember { mutableStateOf(false) }
 
   val activeCallState by InCallManager.activeCall.collectAsStateWithLifecycle()
+  var expandIncomingCallToFullScreen by remember { mutableStateOf(false) }
 
-  val isBackHandlerEnabled = showAboutDialog || isMenuExpanded || (activeCallState != null && !isCallMinimized) || (selectedTab == DialerTab.DIALPAD && rawNumber.isNotEmpty()) || selectedTab != DialerTab.RECENTS
+  val keyguardManager = remember { context.getSystemService(android.content.Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager }
+  val isLocked = keyguardManager?.isKeyguardLocked == true
+  val isIncomingRinging = activeCallState?.state == android.telecom.Call.STATE_RINGING
+
+  LaunchedEffect(activeCallState?.state) {
+    if (activeCallState?.state != android.telecom.Call.STATE_RINGING) {
+      expandIncomingCallToFullScreen = false
+    }
+  }
+
+  val isBackHandlerEnabled = showSettingsDialog || showAboutDialog || isMenuExpanded || (activeCallState != null) || (selectedTab == DialerTab.DIALPAD && rawNumber.isNotEmpty()) || selectedTab != DialerTab.RECENTS
 
   BackHandler(enabled = isBackHandlerEnabled) {
     when {
+      showSettingsDialog -> showSettingsDialog = false
       showAboutDialog -> showAboutDialog = false
       isMenuExpanded -> isMenuExpanded = false
-      activeCallState != null && !isCallMinimized -> isCallMinimized = true
+      activeCallState != null -> {}
       selectedTab == DialerTab.DIALPAD && rawNumber.isNotEmpty() -> viewModel.clearNumber()
       else -> {
         val handled = viewModel.navigateBack()
@@ -147,7 +165,12 @@ fun DialerScreen(
     }
   }
 
-  val backgroundColor = when {
+  val themeMode = LocalAppThemeMode.current
+  val isM3E = themeMode == AppThemeMode.MATERIAL_3_EXPRESSIVE
+
+  val backgroundColor = if (isM3E) {
+    MaterialTheme.colorScheme.background
+  } else when {
     !isDark -> LightBackground
     selectedTab == DialerTab.DIALPAD -> DarkBackground
     else -> PureBlackBackground
@@ -219,6 +242,19 @@ fun DialerScreen(
                   onDismissRequest = { isMenuExpanded = false },
                   modifier = Modifier.background(MaterialTheme.colorScheme.surface)
                 ) {
+                  DropdownMenuItem(
+                    text = {
+                      Text(
+                        text = "Настройки",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = 14.sp
+                      )
+                    },
+                    onClick = {
+                      isMenuExpanded = false
+                      showSettingsDialog = true
+                    }
+                  )
                   DropdownMenuItem(
                     text = {
                       Text(
@@ -325,14 +361,49 @@ fun DialerScreen(
       modifier = Modifier.align(Alignment.BottomCenter)
     )
 
-    ActiveCallScreen(
-      isMinimized = isCallMinimized,
-      onMinimizeChange = { isCallMinimized = it }
-    )
+    if (activeCallState != null && isIncomingRinging && !isLocked && !expandIncomingCallToFullScreen) {
+      FloatingIncomingCallBanner(
+        call = activeCallState!!,
+        onAnswer = { InCallManager.answerCall() },
+        onDecline = { InCallManager.rejectCall() },
+        onExpand = { expandIncomingCallToFullScreen = true },
+        modifier = Modifier.align(Alignment.TopCenter)
+      )
+    }
+
+    val showFullScreenCall = activeCallState != null && (!isIncomingRinging || isLocked || expandIncomingCallToFullScreen)
+
+    AnimatedVisibility(
+      visible = showFullScreenCall,
+      enter = slideInVertically(
+        initialOffsetY = { fullHeight -> fullHeight },
+        animationSpec = spring(
+          dampingRatio = 0.82f,
+          stiffness = Spring.StiffnessMediumLow
+        )
+      ) + fadeIn(
+        animationSpec = tween(350, easing = LinearOutSlowInEasing)
+      ),
+      exit = slideOutVertically(
+        targetOffsetY = { fullHeight -> fullHeight },
+        animationSpec = tween(280, easing = FastOutLinearInEasing)
+      ) + fadeOut(
+        animationSpec = tween(250)
+      )
+    ) {
+      ActiveCallScreen()
+    }
 
     if (showAboutDialog) {
       org.openui.phone.ui.components.AboutOpenUiDialog(
         onDismiss = { showAboutDialog = false }
+      )
+    }
+
+    if (showSettingsDialog) {
+      org.openui.phone.ui.components.SettingsDialog(
+        onDismiss = { showSettingsDialog = false },
+        onRequestDefaultDialer = onRequestDefaultDialer
       )
     }
   }
@@ -350,6 +421,7 @@ private fun DialpadContent(
   modifier: Modifier = Modifier
 ) {
   val context = LocalContext.current
+  val view = androidx.compose.ui.platform.LocalView.current
   val haptic = LocalHapticFeedback.current
 
   Column(
@@ -392,10 +464,15 @@ private fun DialpadContent(
           val smsInteractionSource = remember { MutableInteractionSource() }
           val isSmsPressed by smsInteractionSource.collectIsPressedAsState()
           val smsScale by animateFloatAsState(
-            targetValue = if (isSmsPressed) 0.85f else 1.0f,
-            animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
+            targetValue = if (isSmsPressed) 0.88f else 1.0f,
+            animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMedium),
             label = "sms_scale"
           )
+
+          val isM3E = LocalAppThemeMode.current == AppThemeMode.MATERIAL_3_EXPRESSIVE
+          val smsBgColor = if (isM3E) MaterialTheme.colorScheme.secondaryContainer else Color(0xFF1976D2)
+          val smsIconTint = if (isM3E) MaterialTheme.colorScheme.onSecondaryContainer else Color.White
+          val buttonSize = if (isM3E) 46.dp else 38.dp
 
           Box(
             modifier = Modifier.width(96.dp),
@@ -403,24 +480,19 @@ private fun DialpadContent(
           ) {
             Box(
               modifier = Modifier
-                .size(36.dp)
+                .size(buttonSize)
                 .graphicsLayer {
                   scaleX = smsScale
                   scaleY = smsScale
                 }
                 .clip(CircleShape)
-                .background(Color(0xFF1976D2))
+                .background(smsBgColor)
                 .clickable(
                   interactionSource = smsInteractionSource,
-                  indication = androidx.compose.material3.ripple(color = Color.White),
+                  indication = androidx.compose.material3.ripple(color = smsIconTint),
                   onClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    try {
-                      val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:$number")).apply {
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                      }
-                      context.startActivity(intent)
-                    } catch (_: Exception) {}
+                    view.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                    org.openui.phone.util.SmsHelper.openSmsConversation(context, number)
                   }
                 )
                 .testTag("sms_button"),
@@ -429,14 +501,14 @@ private fun DialpadContent(
               Icon(
                 imageVector = Icons.Rounded.Sms,
                 contentDescription = stringResource(id = R.string.send_sms),
-                tint = Color.White,
-                modifier = Modifier.size(18.dp)
+                tint = smsIconTint,
+                modifier = Modifier.size(if (isM3E) 22.dp else 19.dp)
               )
             }
           }
 
           Box(
-            modifier = Modifier.width(96.dp),
+            modifier = Modifier.width(if (isM3E) 116.dp else 96.dp),
             contentAlignment = Alignment.Center
           ) {
             CallButton(onClick = onCallClick)
@@ -445,10 +517,11 @@ private fun DialpadContent(
           val backspaceInteractionSource = remember { MutableInteractionSource() }
           val isBackspacePressed by backspaceInteractionSource.collectIsPressedAsState()
           val backspaceScale by animateFloatAsState(
-            targetValue = if (isBackspacePressed) 0.85f else 1.0f,
-            animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
+            targetValue = if (isBackspacePressed) 0.88f else 1.0f,
+            animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMedium),
             label = "backspace_scale"
           )
+          val backspaceBg = if (isM3E) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent
 
           Box(
             modifier = Modifier.width(96.dp),
@@ -456,17 +529,18 @@ private fun DialpadContent(
           ) {
             Box(
               modifier = Modifier
-                .size(36.dp)
+                .size(buttonSize)
                 .graphicsLayer {
                   scaleX = backspaceScale
                   scaleY = backspaceScale
                 }
                 .clip(CircleShape)
+                .background(backspaceBg)
                 .combinedClickable(
                   interactionSource = backspaceInteractionSource,
                   indication = androidx.compose.material3.ripple(color = MaterialTheme.colorScheme.onBackground),
                   onClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    view.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
                     onBackspaceClick()
                   },
                   onLongClick = {
@@ -481,7 +555,7 @@ private fun DialpadContent(
                 imageVector = Icons.AutoMirrored.Rounded.Backspace,
                 contentDescription = stringResource(id = R.string.erase),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(22.dp)
               )
             }
           }

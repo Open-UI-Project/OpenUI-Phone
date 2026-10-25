@@ -36,12 +36,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -95,10 +92,10 @@ fun AboutOpenUiDialog(
       modifier = modifier
         .fillMaxWidth(0.92f)
         .padding(vertical = 16.dp)
-        .shadow(elevation = 24.dp, shape = RoundedCornerShape(28.dp))
         .testTag("about_open_ui_dialog"),
       shape = RoundedCornerShape(28.dp),
-      colors = CardDefaults.cardColors(containerColor = cardBg)
+      colors = CardDefaults.cardColors(containerColor = cardBg),
+      elevation = CardDefaults.cardElevation(defaultElevation = 12.dp)
     ) {
       Box(modifier = Modifier.fillMaxWidth()) {
         Column(
@@ -110,17 +107,17 @@ fun AboutOpenUiDialog(
         ) {
           Spacer(modifier = Modifier.height(8.dp))
 
-          // Logo Header with smooth elevation glow
+          val logoPainter = painterResource(id = R.drawable.ic_open_ui_logo)
+
           Box(
             modifier = Modifier
               .size(90.dp)
               .clip(RoundedCornerShape(24.dp))
-              .shadow(elevation = 8.dp, shape = RoundedCornerShape(24.dp))
               .background(Color.White),
             contentAlignment = Alignment.Center
           ) {
             Image(
-              painter = painterResource(id = R.drawable.ic_open_ui_logo),
+              painter = logoPainter,
               contentDescription = "Open UI Project Logo",
               contentScale = ContentScale.Fit,
               modifier = Modifier
@@ -132,7 +129,6 @@ fun AboutOpenUiDialog(
 
           Spacer(modifier = Modifier.height(16.dp))
 
-          // App Name
           Text(
             text = stringResource(R.string.app_name),
             fontSize = 24.sp,
@@ -142,7 +138,6 @@ fun AboutOpenUiDialog(
 
           Spacer(modifier = Modifier.height(4.dp))
 
-          // Open UI Family Clickable Subtitle
           val annotatedFamilyText = buildAnnotatedString {
             append(familyPrefix)
             pushStringAnnotation(tag = "URL", annotation = githubUrl)
@@ -168,7 +163,6 @@ fun AboutOpenUiDialog(
 
           Spacer(modifier = Modifier.height(8.dp))
 
-          // Version Badge
           Box(
             modifier = Modifier
               .clip(CircleShape)
@@ -185,7 +179,6 @@ fun AboutOpenUiDialog(
 
           Spacer(modifier = Modifier.height(20.dp))
 
-          // Main Mission Text Card
           Box(
             modifier = Modifier
               .fillMaxWidth()
@@ -216,7 +209,6 @@ fun AboutOpenUiDialog(
 
           Spacer(modifier = Modifier.height(16.dp))
 
-          // Feature Highlights Cards (3 Badges)
           Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -246,7 +238,6 @@ fun AboutOpenUiDialog(
 
           Spacer(modifier = Modifier.height(20.dp))
 
-          // Action Button: Open GitHub
           Button(
             onClick = openGithub,
             modifier = Modifier.fillMaxWidth(),
@@ -278,7 +269,6 @@ fun AboutOpenUiDialog(
 
           Spacer(modifier = Modifier.height(10.dp))
 
-          // Action Button: Close
           TextButton(
             onClick = onDismiss,
             modifier = Modifier.fillMaxWidth()
@@ -292,7 +282,6 @@ fun AboutOpenUiDialog(
           }
         }
 
-        // Close Icon Button
         Box(
           modifier = Modifier
             .align(Alignment.TopEnd)

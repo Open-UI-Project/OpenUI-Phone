@@ -78,6 +78,8 @@ import org.openui.phone.ui.theme.DialerGreen
 import org.openui.phone.ui.theme.DialerRed
 import org.openui.phone.ui.theme.LightBackground
 import org.openui.phone.ui.theme.PureBlackBackground
+import org.openui.phone.ui.theme.AppThemeMode
+import org.openui.phone.ui.theme.LocalAppThemeMode
 
 @Composable
 fun RecentsScreen(
@@ -115,10 +117,13 @@ fun RecentsScreen(
     filteredRecents.groupBy { it.dateGroup }
   }
 
-  val screenBg = if (isDark) PureBlackBackground else LightBackground
-  val cardBg = if (isDark) Color(0xFF161618) else Color.White
-  val dividerColor = if (isDark) Color(0xFF26262C) else Color(0xFFE5E5EA)
-  val textMuted = if (isDark) Color(0xFF8E8E93) else Color(0xFF6E6E73)
+  val themeMode = LocalAppThemeMode.current
+  val isM3E = themeMode == AppThemeMode.MATERIAL_3_EXPRESSIVE
+
+  val screenBg = if (isM3E) MaterialTheme.colorScheme.background else if (isDark) PureBlackBackground else LightBackground
+  val cardBg = if (isM3E) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f) else if (isDark) Color(0xFF161618) else Color.White
+  val dividerColor = if (isM3E) MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f) else if (isDark) Color(0xFF26262C) else Color(0xFFE5E5EA)
+  val textMuted = if (isM3E) MaterialTheme.colorScheme.onSurfaceVariant else if (isDark) Color(0xFF8E8E93) else Color(0xFF6E6E73)
 
   BackHandler(enabled = isSearchVisible) {
     isSearchVisible = false
@@ -131,7 +136,6 @@ fun RecentsScreen(
       .background(screenBg)
       .statusBarsPadding()
   ) {
-    // Top Bar
     Row(
       modifier = Modifier
         .fillMaxWidth()
@@ -212,7 +216,6 @@ fun RecentsScreen(
       )
     }
 
-    // Active Search Field
     AnimatedVisibility(
       visible = isSearchVisible || searchQuery.isNotEmpty(),
       enter = fadeIn(),
@@ -271,6 +274,8 @@ fun RecentsScreen(
         )
       }
       else -> {
+        val groupCardShape = remember { RoundedCornerShape(22.dp) }
+
         LazyColumn(
           modifier = Modifier
             .fillMaxSize()
@@ -292,14 +297,8 @@ fun RecentsScreen(
               Column(
                 modifier = Modifier
                   .fillMaxWidth()
-                  .clip(RoundedCornerShape(22.dp))
+                  .clip(groupCardShape)
                   .background(cardBg)
-                  .animateContentSize(
-                    animationSpec = spring(
-                      dampingRatio = Spring.DampingRatioNoBouncy,
-                      stiffness = Spring.StiffnessMediumLow
-                    )
-                  )
               ) {
                 callsInGroup.forEachIndexed { index, call ->
                   val isExpanded = expandedCallId == call.id
@@ -312,12 +311,7 @@ fun RecentsScreen(
                     },
                     onCallClick = { onCallClick(call.number, call.name, call.photoUri) },
                     onSmsClick = {
-                      try {
-                        val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:${call.number}")).apply {
-                          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        }
-                        context.startActivity(intent)
-                      } catch (_: Exception) {}
+                      org.openui.phone.util.SmsHelper.openSmsConversation(context, call.number)
                     }
                   )
 
@@ -493,23 +487,40 @@ private fun RecentCallRow(
     else -> Icons.AutoMirrored.Rounded.CallMade
   }
 
+  val isM3E = LocalAppThemeMode.current == AppThemeMode.MATERIAL_3_EXPRESSIVE
+  val callPrimaryColor = if (isM3E) MaterialTheme.colorScheme.primary else DialerGreen
+
   val arrowTint = when {
     call.isMissed -> DialerRed
     call.isIncoming -> MaterialTheme.colorScheme.onSurfaceVariant
-    else -> DialerGreen
+    else -> callPrimaryColor
   }
 
-  val buttonBg = if (isDark) Color(0xFF2A2A30) else Color(0xFFF2F2F7)
+  val buttonBg = if (isM3E) MaterialTheme.colorScheme.surfaceVariant else if (isDark) Color(0xFF2A2A30) else Color(0xFFF2F2F7)
+  val expandedBg = if (isM3E) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f) else if (isDark) Color(0xFF1E1E24) else Color(0xFFF5F5FA)
+
+  val rowBackground by androidx.compose.animation.animateColorAsState(
+    targetValue = if (isExpanded) expandedBg else Color.Transparent,
+    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+    label = "recent_row_bg"
+  )
 
   Column(
     modifier = modifier
       .fillMaxWidth()
+      .animateContentSize(
+        animationSpec = spring(
+          dampingRatio = Spring.DampingRatioLowBouncy,
+          stiffness = Spring.StiffnessMediumLow
+        )
+      )
+      .background(rowBackground)
       .clickable(
         interactionSource = remember { MutableInteractionSource() },
         indication = androidx.compose.material3.ripple(color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.1f)),
         onClick = onRowClick
       )
-      .padding(horizontal = 18.dp, vertical = 14.dp)
+      .padding(horizontal = 18.dp, vertical = if (isExpanded) 16.dp else 14.dp)
   ) {
     if (!isExpanded) {
       Row(
@@ -627,7 +638,7 @@ private fun RecentCallRow(
             Icon(
               imageVector = Icons.Rounded.Phone,
               contentDescription = stringResource(R.string.call),
-              tint = DialerGreen,
+              tint = callPrimaryColor,
               modifier = Modifier.size(22.dp)
             )
           }

@@ -12,7 +12,7 @@ android {
     minSdk = 24
     targetSdk = 36
     versionCode = 3
-    versionName = "2.0.1"
+    versionName = "2.0.2"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -47,7 +47,8 @@ android {
   buildTypes {
     release {
       isCrunchPngs = false
-      isMinifyEnabled = false
+      isMinifyEnabled = true
+      isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
 
       val releaseConfig = signingConfigs.findByName("release")
