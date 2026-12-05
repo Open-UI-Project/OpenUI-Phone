@@ -123,6 +123,7 @@ object InCallManager {
     if (currentCall == call) {
       call.unregisterCallback(callCallback)
       currentCall = null
+      IncomingCallOverlay.hide()
       scope.launch {
         delay(1200)
         endCallState()
@@ -135,6 +136,17 @@ object InCallManager {
     if (ContextCompat.checkSelfPermission(context, android.Manifest.permission.READ_CONTACTS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
       return Pair(null, null)
     }
+
+    // Primary lookup goes through the phone book table, so it works even for
+    // contacts that are not aggregated yet (e.g. just created by this app).
+    try {
+      val contact = org.openui.phone.repository.ContactsRepository
+        .findContactForNumber(context, number)
+      if (contact != null && contact.name.isNotBlank() && contact.name != number) {
+        return Pair(contact.name, contact.photoUri)
+      }
+    } catch (_: Exception) {}
+
     return try {
       val uri = Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(number))
       val projection = arrayOf(
@@ -275,20 +287,32 @@ object InCallManager {
     val context = callService ?: appContext
 
     if (state == Call.STATE_RINGING) {
+      val incomingNumber = activeState?.number
+      if (incomingNumber != null && org.openui.phone.util.BlockedNumbers.isBlocked(context, incomingNumber)) {
+        try {
+          call.reject(false, null)
+        } catch (_: Exception) {}
+        _activeCall.value = null
+        return
+      }
       wasRingingBeforeDisconnect = true
       _activeCall.update { it?.copy(state = state) }
-      if (context != null && activeState != null) {
-        CallNotificationManager.showIncomingCallNotification(
-          context = context,
-          number = activeState.number,
-          name = activeState.name,
-          photoUri = activeState.photoUri
-        )
-      }
-      context?.let { ctx ->
+      // Floating "island" card over other apps when our activity is not visible.
+      val isDeviceLocked = context?.let { ctx ->
         val km = ctx.getSystemService(Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
-        val isDeviceLocked = km?.isKeyguardLocked == true
-        if (isDeviceLocked) {
+        km?.isKeyguardLocked == true
+      } == true
+
+      var overlayShown = false
+      if (context != null && activeState != null && !isDeviceLocked && !AppVisibility.isForeground) {
+        overlayShown = IncomingCallOverlay.showRinging(context, activeState)
+      }
+
+      // Bring the dialer UI to the front when the overlay can't be shown (lock
+      // screen or no SYSTEM_ALERT_WINDOW). When our activity is visible the
+      // in-app banner already shows the call, so we must not duplicate it.
+      if (!overlayShown && !AppVisibility.isForeground) {
+        context?.let { ctx ->
           try {
             val intent = Intent(ctx, org.openui.phone.MainActivity::class.java).apply {
               action = "ACTION_INCOMING_CALL"
@@ -301,6 +325,19 @@ object InCallManager {
             ctx.startActivity(intent)
           } catch (_: Exception) {}
         }
+      }
+
+      // Exactly one incoming UI at a time: no notification while our app shows
+      // the banner, and a quiet (non heads-up) notification when the floating
+      // island already handles the call.
+      if (context != null && activeState != null && !AppVisibility.isForeground) {
+        CallNotificationManager.showIncomingCallNotification(
+          context = context,
+          number = activeState.number,
+          name = activeState.name,
+          photoUri = activeState.photoUri,
+          silent = overlayShown
+        )
       }
     } else if (state == Call.STATE_DIALING || state == Call.STATE_CONNECTING) {
       _activeCall.update { it?.copy(state = state) }
@@ -320,6 +357,12 @@ object InCallManager {
     } else if (state == Call.STATE_ACTIVE) {
       wasRingingBeforeDisconnect = false
       _activeCall.update { it?.copy(state = Call.STATE_ACTIVE) }
+      val updatedState = _activeCall.value
+      if (context != null && updatedState != null &&
+        (IncomingCallOverlay.isVisible() || !AppVisibility.isForeground)
+      ) {
+        IncomingCallOverlay.showActive(context, updatedState)
+      }
       startDurationTimer()
       acquireCpuWakeLock(context)
       updateProximitySensor(
@@ -336,6 +379,7 @@ object InCallManager {
       }
     } else if (state == Call.STATE_DISCONNECTED) {
       playEndCallTone()
+      IncomingCallOverlay.hide()
       releaseProximityWakeLock()
       if (wasRingingBeforeDisconnect && context != null && activeState != null) {
         CallNotificationManager.showMissedCallNotification(
@@ -445,6 +489,8 @@ object InCallManager {
         val newDuration = current.durationSeconds + 1
         _activeCall.value = current.copy(durationSeconds = newDuration)
 
+        IncomingCallOverlay.update(_activeCall.value ?: current)
+
         val notifContext = callService ?: appContext
         notifContext?.let { ctx ->
           CallNotificationManager.showActiveCallNotification(
@@ -465,6 +511,7 @@ object InCallManager {
       callService?.setMuted(newMuted)
     } catch (_: Exception) {}
     _activeCall.update { it?.copy(isMuted = newMuted) }
+    _activeCall.value?.let { IncomingCallOverlay.update(it) }
   }
 
   fun toggleSpeaker() {
@@ -485,6 +532,7 @@ object InCallManager {
       isSpeakerOn = newSpeaker,
       isBluetoothOn = _activeCall.value?.isBluetoothConnected ?: false
     )
+    _activeCall.value?.let { IncomingCallOverlay.update(it) }
   }
 
   fun setAudioRoute(route: Int) {
@@ -549,9 +597,10 @@ object InCallManager {
         currentCall?.disconnect()
       } catch (_: Exception) {}
     }
-    _activeCall.update { it?.copy(state = Call.STATE_DISCONNECTED) }
+    IncomingCallOverlay.hide()
+    _activeCall.value = null
     scope.launch {
-      delay(1200)
+      delay(400)
       endCallState()
     }
   }

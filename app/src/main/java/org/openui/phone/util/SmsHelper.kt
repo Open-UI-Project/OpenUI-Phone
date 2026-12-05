@@ -3,32 +3,76 @@ package org.openui.phone.util
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.provider.Settings
+import android.provider.Telephony
 
 object SmsHelper {
-  fun openSmsConversation(context: Context, rawNumber: String) {
-    if (rawNumber.isBlank()) return
-    val cleanNumber = rawNumber.trim().filterIndexed { index, c ->
-      c.isDigit() || (index == 0 && c == '+')
-    }
+
+  /**
+   * Opens the SMS conversation with [rawNumber] in the default SMS app.
+   *
+   * The number is inserted into the URI as-is: encoding it (e.g. turning "+" into
+   * "%2B") makes most SMS apps unable to resolve the thread, so they open their
+   * main screen instead of the conversation with this contact.
+   */
+  fun openSmsConversation(context: Context, rawNumber: String, body: String = "") {
+    val cleanNumber = normalize(rawNumber)
     if (cleanNumber.isEmpty()) return
 
-    val uri = Uri.parse("smsto:${Uri.encode(cleanNumber)}")
-    val intent = Intent(Intent.ACTION_SENDTO, uri).apply {
-      putExtra("address", cleanNumber)
-      addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    val defaultSmsPackage = try {
+      Telephony.Sms.getDefaultSmsPackage(context)
+        ?: Settings.Secure.getString(context.contentResolver, "sms_default_application")
+    } catch (_: Exception) {
+      null
     }
 
-    try {
-      context.startActivity(intent)
-    } catch (_: Exception) {
-      try {
-        val fallbackIntent = Intent(Intent.ACTION_VIEW).apply {
-          data = Uri.parse("sms:${Uri.encode(cleanNumber)}")
+    val candidates = mutableListOf<Intent>()
+
+    if (!defaultSmsPackage.isNullOrBlank()) {
+      candidates.add(
+        Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:$cleanNumber")).apply {
+          setPackage(defaultSmsPackage)
           putExtra("address", cleanNumber)
+          putExtra("sms_body", body)
           addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        context.startActivity(fallbackIntent)
+      )
+    }
+
+    candidates.add(
+      Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:$cleanNumber")).apply {
+        putExtra("address", cleanNumber)
+        putExtra("sms_body", body)
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      }
+    )
+
+    candidates.add(
+      Intent(Intent.ACTION_SENDTO, Uri.parse("sms:$cleanNumber")).apply {
+        putExtra("address", cleanNumber)
+        putExtra("sms_body", body)
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      }
+    )
+
+    candidates.add(
+      Intent(Intent.ACTION_VIEW, Uri.parse("sms:$cleanNumber")).apply {
+        putExtra("address", cleanNumber)
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      }
+    )
+
+    for (intent in candidates) {
+      try {
+        context.startActivity(intent)
+        return
       } catch (_: Exception) {}
+    }
+  }
+
+  private fun normalize(rawNumber: String): String {
+    return rawNumber.trim().filterIndexed { index, c ->
+      c.isDigit() || (index == 0 && c == '+')
     }
   }
 }

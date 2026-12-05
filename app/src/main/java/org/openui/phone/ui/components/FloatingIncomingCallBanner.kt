@@ -105,7 +105,7 @@ fun FloatingIncomingCallBanner(
         // Avatar
         Box(
           modifier = Modifier
-            .size(48.dp)
+            .size(44.dp)
             .clip(CircleShape)
             .background(Color.White.copy(alpha = 0.12f)),
           contentAlignment = Alignment.Center
@@ -149,7 +149,7 @@ fun FloatingIncomingCallBanner(
           )
           Spacer(modifier = Modifier.height(2.dp))
           Text(
-            text = incomingCallText,
+            text = if (call.name.isNotBlank() && call.name != call.number) call.number else incomingCallText,
             color = Color.White.copy(alpha = 0.7f),
             fontSize = 13.sp,
             maxLines = 1,
@@ -166,7 +166,7 @@ fun FloatingIncomingCallBanner(
 
         Box(
           modifier = Modifier
-            .size(44.dp)
+            .size(42.dp)
             .clip(CircleShape)
             .background(DialerRed)
             .clickable(onClick = onDecline)
@@ -186,7 +186,7 @@ fun FloatingIncomingCallBanner(
         // Answer Button (Green)
         Box(
           modifier = Modifier
-            .size(44.dp)
+            .size(42.dp)
             .clip(CircleShape)
             .background(DialerGreen)
             .clickable(onClick = onAnswer)

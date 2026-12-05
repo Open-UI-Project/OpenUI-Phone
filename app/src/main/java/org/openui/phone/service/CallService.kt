@@ -13,26 +13,6 @@ class CallService : InCallService() {
   override fun onCallAdded(call: Call) {
     super.onCallAdded(call)
     InCallManager.onCallAdded(this, call)
-
-    val keyguardManager = getSystemService(android.content.Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
-    val isLocked = keyguardManager?.isKeyguardLocked == true
-
-    // When the phone is locked, launch incoming call UI on lockscreen.
-    // When the user is using the phone (unlocked), do NOT steal the screen!
-    // The heads-up notification at the top handles incoming call alerts.
-    if (isLocked) {
-      try {
-        val intent = android.content.Intent(this, org.openui.phone.MainActivity::class.java).apply {
-          action = "ACTION_INCOMING_CALL"
-          addFlags(
-            android.content.Intent.FLAG_ACTIVITY_NEW_TASK or
-            android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
-            android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP
-          )
-        }
-        startActivity(intent)
-      } catch (_: Exception) {}
-    }
   }
 
   override fun onCallRemoved(call: Call) {

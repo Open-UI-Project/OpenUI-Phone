@@ -5,9 +5,19 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
@@ -34,9 +44,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.CallMade
 import androidx.compose.material.icons.automirrored.rounded.CallReceived
+import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.CallMissed
 import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.FormatListBulleted
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MoreVert
@@ -55,25 +68,37 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.openui.phone.R
+import org.openui.phone.model.ContactItem
 import org.openui.phone.model.RecentCall
+import org.openui.phone.repository.ContactsRepository
+import org.openui.phone.util.SmsHelper
 import org.openui.phone.ui.theme.DialerGreen
 import org.openui.phone.ui.theme.DialerRed
 import org.openui.phone.ui.theme.LightBackground
@@ -84,10 +109,13 @@ import org.openui.phone.ui.theme.LocalAppThemeMode
 @Composable
 fun RecentsScreen(
   recents: List<RecentCall>,
+  bottomContentPadding: Dp = 0.dp,
   onCallClick: (number: String, name: String?, photoUri: String?) -> Unit,
   onRequestPermissions: () -> Unit,
   onRefresh: () -> Unit,
   onRequestDefaultDialer: () -> Unit = {},
+  onOpenContactCard: (ContactItem) -> Unit = {},
+  onOpenUnknownCall: (RecentCall) -> Unit = {},
   modifier: Modifier = Modifier
 ) {
   val context = LocalContext.current
@@ -97,6 +125,8 @@ fun RecentsScreen(
   var isSearchVisible by remember { mutableStateOf(false) }
   var isMenuExpanded by remember { mutableStateOf(false) }
   var showAboutDialog by remember { mutableStateOf(false) }
+  var showSettingsDialog by remember { mutableStateOf(false) }
+  val scope = rememberCoroutineScope()
 
   val hasCallLogPermission = remember(context) {
     ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALL_LOG) == PackageManager.PERMISSION_GRANTED
@@ -120,7 +150,15 @@ fun RecentsScreen(
   val themeMode = LocalAppThemeMode.current
   val isM3E = themeMode == AppThemeMode.MATERIAL_3_EXPRESSIVE
 
-  val screenBg = if (isM3E) MaterialTheme.colorScheme.background else if (isDark) PureBlackBackground else LightBackground
+  val screenBg = if (org.openui.phone.ui.theme.LocalAppWallpaperActive.current) {
+    Color.Transparent
+  } else if (isM3E) {
+    MaterialTheme.colorScheme.background
+  } else if (isDark) {
+    PureBlackBackground
+  } else {
+    LightBackground
+  }
   val cardBg = if (isM3E) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f) else if (isDark) Color(0xFF161618) else Color.White
   val dividerColor = if (isM3E) MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f) else if (isDark) Color(0xFF26262C) else Color(0xFFE5E5EA)
   val textMuted = if (isM3E) MaterialTheme.colorScheme.onSurfaceVariant else if (isDark) Color(0xFF8E8E93) else Color(0xFF6E6E73)
@@ -128,6 +166,10 @@ fun RecentsScreen(
   BackHandler(enabled = isSearchVisible) {
     isSearchVisible = false
     searchQuery = ""
+  }
+
+  if (showSettingsDialog) {
+    SettingsDialog(onDismiss = { showSettingsDialog = false })
   }
 
   Column(
@@ -184,6 +226,13 @@ fun RecentsScreen(
             onDismissRequest = { isMenuExpanded = false },
             modifier = Modifier.background(MaterialTheme.colorScheme.surface)
           ) {
+            DropdownMenuItem(
+              text = { Text("Настройки", color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp) },
+              onClick = {
+                isMenuExpanded = false
+                showSettingsDialog = true
+              }
+            )
             DropdownMenuItem(
               text = { Text(stringResource(R.string.menu_refresh), color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp) },
               onClick = {
@@ -312,6 +361,18 @@ fun RecentsScreen(
                     onCallClick = { onCallClick(call.number, call.name, call.photoUri) },
                     onSmsClick = {
                       org.openui.phone.util.SmsHelper.openSmsConversation(context, call.number)
+                    },
+                    onDetailsClick = {
+                      scope.launch {
+                        val contact = withContext(Dispatchers.IO) {
+                          ContactsRepository.findContactForNumber(context, call.number)
+                        }
+                        if (contact != null) {
+                          onOpenContactCard(contact)
+                        } else {
+                          onOpenUnknownCall(call)
+                        }
+                      }
                     }
                   )
 
@@ -328,7 +389,7 @@ fun RecentsScreen(
           }
 
           item {
-            Spacer(modifier = Modifier.height(110.dp))
+            Spacer(modifier = Modifier.height(bottomContentPadding + 20.dp))
           }
         }
       }
@@ -477,6 +538,7 @@ private fun RecentCallRow(
   onRowClick: () -> Unit,
   onCallClick: () -> Unit,
   onSmsClick: () -> Unit,
+  onDetailsClick: () -> Unit,
   modifier: Modifier = Modifier
 ) {
   val isDark = isSystemInDarkTheme()
@@ -505,24 +567,42 @@ private fun RecentCallRow(
     label = "recent_row_bg"
   )
 
+  val verticalPadding by animateDpAsState(
+    targetValue = if (isExpanded) 16.dp else 14.dp,
+    animationSpec = spring(dampingRatio = 1f, stiffness = Spring.StiffnessMediumLow),
+    label = "recent_row_padding"
+  )
+
   Column(
     modifier = modifier
       .fillMaxWidth()
-      .animateContentSize(
-        animationSpec = spring(
-          dampingRatio = Spring.DampingRatioLowBouncy,
-          stiffness = Spring.StiffnessMediumLow
-        )
-      )
       .background(rowBackground)
       .clickable(
         interactionSource = remember { MutableInteractionSource() },
         indication = androidx.compose.material3.ripple(color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.1f)),
         onClick = onRowClick
       )
-      .padding(horizontal = 18.dp, vertical = if (isExpanded) 16.dp else 14.dp)
+      .padding(horizontal = 18.dp, vertical = verticalPadding)
   ) {
-    if (!isExpanded) {
+    AnimatedContent(
+      targetState = isExpanded,
+      transitionSpec = {
+        (
+          fadeIn(animationSpec = tween(durationMillis = 220, delayMillis = 50)) +
+            slideInVertically(animationSpec = tween(durationMillis = 220)) { height -> height / 10 }
+          ).togetherWith(fadeOut(animationSpec = tween(durationMillis = 120)))
+          .using(
+            SizeTransform(
+              clip = false,
+              sizeAnimationSpec = { _, _ ->
+                spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow)
+              }
+            )
+          )
+      },
+      label = "recent_row_expand"
+    ) { expanded ->
+    if (!expanded) {
       Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically
@@ -664,7 +744,7 @@ private fun RecentCallRow(
               .size(48.dp)
               .clip(CircleShape)
               .background(buttonBg)
-              .clickable { },
+              .clickable(onClick = onDetailsClick),
             contentAlignment = Alignment.Center
           ) {
             Icon(
@@ -676,6 +756,7 @@ private fun RecentCallRow(
           }
         }
       }
+    }
     }
   }
 }

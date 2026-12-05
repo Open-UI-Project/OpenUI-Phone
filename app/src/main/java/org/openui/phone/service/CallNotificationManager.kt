@@ -16,6 +16,7 @@ import org.openui.phone.R
 object CallNotificationManager {
 
   private const val INCOMING_CHANNEL_ID = "incoming_calls_channel"
+  private const val INCOMING_SILENT_CHANNEL_ID = "incoming_calls_silent"
   private const val ACTIVE_CHANNEL_ID = "active_calls_channel"
   private const val MISSED_CHANNEL_ID = "missed_calls_channel"
 
@@ -40,6 +41,17 @@ object CallNotificationManager {
           lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
         }
 
+        val silentChannel = NotificationChannel(
+          INCOMING_SILENT_CHANNEL_ID,
+          "Входящие вызовы (тихо)",
+          NotificationManager.IMPORTANCE_LOW
+        ).apply {
+          description = "Фоновая карточка вызова уже показана на экране"
+          setSound(null, null)
+          setShowBadge(false)
+          lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+        }
+
         val activeChannel = NotificationChannel(
           ACTIVE_CHANNEL_ID,
           "Текущий вызов",
@@ -60,13 +72,20 @@ object CallNotificationManager {
         }
 
         notificationManager.createNotificationChannel(incomingChannel)
+        notificationManager.createNotificationChannel(silentChannel)
         notificationManager.createNotificationChannel(activeChannel)
         notificationManager.createNotificationChannel(missedChannel)
       } catch (_: Exception) {}
     }
   }
 
-  fun showIncomingCallNotification(context: Context, number: String, name: String, photoUri: String? = null) {
+  fun showIncomingCallNotification(
+    context: Context,
+    number: String,
+    name: String,
+    photoUri: String? = null,
+    silent: Boolean = false
+  ) {
     try {
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
@@ -116,22 +135,46 @@ object CallNotificationManager {
       val keyguardManager = context.getSystemService(Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
       val isLocked = keyguardManager?.isKeyguardLocked == true
 
-      val builder = NotificationCompat.Builder(context, INCOMING_CHANNEL_ID)
-        .setSmallIcon(R.drawable.app_icon)
+      val initials = run {
+        val parts = displayName.trim().split(" ").filter { it.isNotBlank() }
+        parts.take(2).mapNotNull { it.firstOrNull()?.uppercaseChar() }
+          .joinToString("")
+          .ifBlank { "#" }
+      }
+
+      val customView = android.widget.RemoteViews(
+        context.packageName,
+        R.layout.incoming_call_notification
+      ).apply {
+        setTextViewText(R.id.notif_title, displayName)
+        setTextViewText(
+          R.id.notif_subtitle,
+          if (name.isNotBlank() && name != number) number else "Входящий вызов"
+        )
+        setTextViewText(R.id.notif_avatar, initials)
+        setOnClickPendingIntent(R.id.notif_answer, answerPendingIntent)
+        setOnClickPendingIntent(R.id.notif_decline, rejectPendingIntent)
+      }
+
+      val builder = NotificationCompat.Builder(
+        context,
+        if (silent) INCOMING_SILENT_CHANNEL_ID else INCOMING_CHANNEL_ID
+      )
+        .setSmallIcon(R.drawable.ic_stat_phone)
         .setContentTitle(displayName)
         .setContentText(displaySub)
         .setCategory(NotificationCompat.CATEGORY_CALL)
-        .setPriority(NotificationCompat.PRIORITY_MAX)
+        .setPriority(if (silent) NotificationCompat.PRIORITY_LOW else NotificationCompat.PRIORITY_MAX)
         .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
         .setOngoing(true)
         .setAutoCancel(false)
+        .setColor(0xFF1E1E2C.toInt())
+        .setStyle(NotificationCompat.DecoratedCustomViewStyle())
+        .setCustomContentView(customView)
+        .setCustomBigContentView(customView)
         .setContentIntent(fullScreenPendingIntent)
-        .addAction(R.drawable.app_icon, "Отклонить", rejectPendingIntent)
-        .addAction(R.drawable.app_icon, "Ответить", answerPendingIntent)
-
-      if (isLocked) {
-        builder.setFullScreenIntent(fullScreenPendingIntent, true)
-      }
+        .setSilent(silent)
+        .setFullScreenIntent(fullScreenPendingIntent, !silent)
 
       notificationManager.notify(INCOMING_NOTIFICATION_ID, builder.build())
     } catch (_: Exception) {}
@@ -173,14 +216,14 @@ object CallNotificationManager {
     )
 
     return NotificationCompat.Builder(context, ACTIVE_CHANNEL_ID)
-      .setSmallIcon(R.drawable.app_icon)
+      .setSmallIcon(R.drawable.ic_stat_phone)
       .setContentTitle(displayName)
       .setContentText(textToDisplay)
       .setCategory(NotificationCompat.CATEGORY_CALL)
       .setPriority(NotificationCompat.PRIORITY_LOW)
       .setOngoing(true)
       .setContentIntent(pendingContentIntent)
-      .addAction(R.drawable.app_icon, "Завершить", endCallPendingIntent)
+      .addAction(R.drawable.ic_stat_phone, "Завершить", endCallPendingIntent)
       .build()
   }
 
@@ -252,14 +295,14 @@ object CallNotificationManager {
       )
 
       val builder = NotificationCompat.Builder(context, MISSED_CHANNEL_ID)
-        .setSmallIcon(R.drawable.app_icon)
+        .setSmallIcon(R.drawable.ic_stat_phone)
         .setContentTitle("Пропущенный вызов")
         .setContentText("$displayName • $subText")
         .setCategory(NotificationCompat.CATEGORY_CALL)
         .setPriority(NotificationCompat.PRIORITY_DEFAULT)
         .setAutoCancel(true)
-        .addAction(R.drawable.app_icon, "Перезвонить", callbackPendingIntent)
-        .addAction(R.drawable.app_icon, "Сообщение", smsPendingIntent)
+        .addAction(R.drawable.ic_stat_phone, "Перезвонить", callbackPendingIntent)
+        .addAction(R.drawable.ic_stat_phone, "Сообщение", smsPendingIntent)
 
       val notifId = MISSED_NOTIFICATION_BASE_ID + (System.currentTimeMillis() % 100).toInt()
       notificationManager.notify(notifId, builder.build())

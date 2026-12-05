@@ -8,6 +8,8 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.ContactsContract
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
@@ -32,18 +34,24 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Backspace
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.Phone
+import androidx.compose.material.icons.rounded.Contacts
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material3.DropdownMenu
@@ -53,6 +61,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -68,10 +77,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -89,6 +102,7 @@ import org.openui.phone.ui.theme.LightBackground
 import org.openui.phone.ui.theme.PureBlackBackground
 import org.openui.phone.ui.theme.AppThemeMode
 import org.openui.phone.ui.theme.LocalAppThemeMode
+import org.openui.phone.ui.theme.LocalAppWallpaperActive
 import org.openui.phone.viewmodel.DialerViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -111,6 +125,9 @@ fun DialerScreen(
 
   val activeCallState by InCallManager.activeCall.collectAsStateWithLifecycle()
   var expandIncomingCallToFullScreen by remember { mutableStateOf(false) }
+  var callUiMinimized by remember { mutableStateOf(false) }
+  var pendingAddNumber by remember { mutableStateOf<String?>(null) }
+  var pickerNumber by remember { mutableStateOf<String?>(null) }
 
   val keyguardManager = remember { context.getSystemService(android.content.Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager }
   val isLocked = keyguardManager?.isKeyguardLocked == true
@@ -119,6 +136,9 @@ fun DialerScreen(
   LaunchedEffect(activeCallState?.state) {
     if (activeCallState?.state != android.telecom.Call.STATE_RINGING) {
       expandIncomingCallToFullScreen = false
+    }
+    if (activeCallState == null || activeCallState?.state == android.telecom.Call.STATE_DISCONNECTED) {
+      callUiMinimized = false
     }
   }
 
@@ -129,7 +149,11 @@ fun DialerScreen(
       showSettingsDialog -> showSettingsDialog = false
       showAboutDialog -> showAboutDialog = false
       isMenuExpanded -> isMenuExpanded = false
-      activeCallState != null -> {}
+      activeCallState != null -> {
+        if (activeCallState?.state != android.telecom.Call.STATE_RINGING) {
+          callUiMinimized = true
+        }
+      }
       selectedTab == DialerTab.DIALPAD && rawNumber.isNotEmpty() -> viewModel.clearNumber()
       else -> {
         val handled = viewModel.navigateBack()
@@ -155,6 +179,7 @@ fun DialerScreen(
           android.Manifest.permission.READ_CALL_LOG,
           android.Manifest.permission.WRITE_CALL_LOG,
           android.Manifest.permission.READ_CONTACTS,
+          android.Manifest.permission.WRITE_CONTACTS,
           android.Manifest.permission.READ_PHONE_STATE,
           android.Manifest.permission.CALL_PHONE
         )
@@ -168,7 +193,30 @@ fun DialerScreen(
   val themeMode = LocalAppThemeMode.current
   val isM3E = themeMode == AppThemeMode.MATERIAL_3_EXPRESSIVE
 
-  val backgroundColor = if (isM3E) {
+  // Full screen contact card (view/edit/unknown) hosted above the tabs so the
+  // bottom navigation hides and back transitions stay animated.
+  var contactCard by remember { mutableStateOf<org.openui.phone.ui.components.ContactCardTarget?>(null) }
+  val tabsAlpha by animateFloatAsState(
+    targetValue = if (contactCard == null) 1f else 0f,
+    animationSpec = tween(durationMillis = 180),
+    label = "tabs_alpha"
+  )
+
+  BackHandler(enabled = contactCard != null) {
+    contactCard = null
+  }
+
+  // Bottom UI (floating island or Material 3 navigation bar) is measured so that
+  // screen content can reserve exactly as much space as it occupies.
+  val density = LocalDensity.current
+  var navigationBarHeightPx by remember { mutableStateOf(0) }
+  val navigationBarHeight = with(density) { navigationBarHeightPx.toDp() }
+  val bottomUiPadding = navigationBarHeight + 8.dp
+  val systemNavBarPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
+  val backgroundColor = if (LocalAppWallpaperActive.current) {
+    Color.Transparent
+  } else if (isM3E) {
     MaterialTheme.colorScheme.background
   } else when {
     !isDark -> LightBackground
@@ -177,6 +225,11 @@ fun DialerScreen(
   }
 
   Box(modifier = modifier.fillMaxSize().background(backgroundColor)) {
+    Box(
+      modifier = Modifier
+        .fillMaxSize()
+        .graphicsLayer { alpha = tabsAlpha }
+    ) {
     Scaffold(
       modifier = Modifier
         .fillMaxSize()
@@ -299,6 +352,7 @@ fun DialerScreen(
           DialerTab.DIALPAD -> {
             DialpadContent(
               number = rawNumber,
+              bottomPadding = bottomUiPadding,
               onDigitClick = { digit -> viewModel.onDigitClick(digit, context) },
               onDigitLongClick = { digit, symbol -> viewModel.onDigitLongClick(digit, symbol, context) },
               onBackspaceClick = { viewModel.onBackspaceClick(context) },
@@ -309,6 +363,7 @@ fun DialerScreen(
           DialerTab.RECENTS -> {
             RecentsScreen(
               recents = recents,
+              bottomContentPadding = bottomUiPadding,
               onCallClick = { number, name, photoUri -> 
                 viewModel.initiateCall(number = number, name = name, photoUri = photoUri, context = context) 
               },
@@ -318,6 +373,7 @@ fun DialerScreen(
                     android.Manifest.permission.READ_CALL_LOG,
                     android.Manifest.permission.WRITE_CALL_LOG,
                     android.Manifest.permission.READ_CONTACTS,
+                    android.Manifest.permission.WRITE_CONTACTS,
                     android.Manifest.permission.READ_PHONE_STATE,
                     android.Manifest.permission.CALL_PHONE
                   )
@@ -325,12 +381,22 @@ fun DialerScreen(
               },
               onRefresh = {
                 viewModel.loadCallLogs(context)
+              },
+              onOpenContactCard = { contact ->
+                contactCard = org.openui.phone.ui.components.ContactCardTarget.View(contact)
+              },
+              onOpenUnknownCall = { call ->
+                contactCard = org.openui.phone.ui.components.ContactCardTarget.Unknown(
+                  number = call.number,
+                  callLogId = call.id
+                )
               }
             )
           }
           DialerTab.CONTACTS -> {
             ContactsScreen(
               contacts = contacts,
+              bottomContentPadding = bottomUiPadding,
               onContactClick = { number, name, photoUri -> 
                 viewModel.initiateCall(number = number, name = name, photoUri = photoUri, context = context)
               },
@@ -340,6 +406,7 @@ fun DialerScreen(
                     android.Manifest.permission.READ_CALL_LOG,
                     android.Manifest.permission.WRITE_CALL_LOG,
                     android.Manifest.permission.READ_CONTACTS,
+                    android.Manifest.permission.WRITE_CONTACTS,
                     android.Manifest.permission.READ_PHONE_STATE,
                     android.Manifest.permission.CALL_PHONE
                   )
@@ -347,6 +414,12 @@ fun DialerScreen(
               },
               onRefresh = {
                 viewModel.loadContacts(context)
+              },
+              onOpenContactCard = { contact ->
+                contactCard = org.openui.phone.ui.components.ContactCardTarget.View(contact)
+              },
+              onCreateContact = {
+                contactCard = org.openui.phone.ui.components.ContactCardTarget.Edit(contact = null)
               },
               onRequestDefaultDialer = onRequestDefaultDialer
             )
@@ -358,8 +431,130 @@ fun DialerScreen(
     IslandNavigationBar(
       selectedTab = selectedTab,
       onTabSelected = { tab -> viewModel.selectTab(tab) },
-      modifier = Modifier.align(Alignment.BottomCenter)
+      modifier = Modifier
+        .align(Alignment.BottomCenter)
+        .onSizeChanged { navigationBarHeightPx = it.height }
     )
+    }
+
+    AnimatedContent(
+      targetState = contactCard,
+      transitionSpec = {
+        if (targetState != null) {
+          (
+            slideInVertically(
+              animationSpec = spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow),
+              initialOffsetY = { height -> height / 2 }
+            ) + fadeIn(animationSpec = tween(220))
+            ).togetherWith(fadeOut(animationSpec = tween(120)))
+        } else {
+          fadeIn(animationSpec = tween(180)).togetherWith(
+            slideOutVertically(animationSpec = tween(260)) { height -> height } +
+              fadeOut(animationSpec = tween(200))
+          )
+        }
+      },
+      label = "contact_card",
+      modifier = Modifier.fillMaxSize()
+    ) { target ->
+      if (target == null) {
+        Box(modifier = Modifier.fillMaxSize())
+      } else {
+        Box(
+          modifier = Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+        ) {
+          // Touch shield so taps never reach the dimmed tabs.
+          Box(
+            modifier = Modifier
+              .fillMaxSize()
+              .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+              ) {}
+          )
+
+          when (target) {
+            is org.openui.phone.ui.components.ContactCardTarget.View -> {
+              org.openui.phone.ui.components.ContactDetailView(
+                contact = target.contact,
+                isM3E = isM3E,
+                bottomContentPadding = systemNavBarPadding,
+                onBack = { contactCard = null },
+                onCall = { number, name, photoUri ->
+                  viewModel.initiateCall(number = number, name = name, photoUri = photoUri, context = context)
+                },
+                onMessage = { number ->
+                  org.openui.phone.util.SmsHelper.openSmsConversation(context, number)
+                },
+                onEdit = {
+                  contactCard = org.openui.phone.ui.components.ContactCardTarget.Edit(target.contact)
+                },
+                onChanged = {
+                  viewModel.loadContacts(context)
+                  viewModel.loadCallLogs(context)
+                },
+                onDeleted = {
+                  contactCard = null
+                  viewModel.loadContacts(context)
+                  viewModel.loadCallLogs(context)
+                }
+              )
+            }
+
+            is org.openui.phone.ui.components.ContactCardTarget.Edit -> {
+              org.openui.phone.ui.components.ContactEditView(
+                contact = target.contact,
+                isM3E = isM3E,
+                initialNumber = target.initialNumber,
+                bottomContentPadding = systemNavBarPadding,
+                onCancel = {
+                  contactCard = target.contact?.let {
+                    org.openui.phone.ui.components.ContactCardTarget.View(it)
+                  }
+                },
+                onSaved = {
+                  viewModel.loadContacts(context)
+                  contactCard = target.contact?.let {
+                    org.openui.phone.ui.components.ContactCardTarget.View(it)
+                  }
+                }
+              )
+            }
+
+            is org.openui.phone.ui.components.ContactCardTarget.Unknown -> {
+              org.openui.phone.ui.components.UnknownNumberView(
+                number = target.number,
+                isM3E = isM3E,
+                bottomContentPadding = systemNavBarPadding,
+                onBack = { contactCard = null },
+                onCall = {
+                  viewModel.initiateCall(number = target.number, name = null, context = context)
+                },
+                onMessage = {
+                  org.openui.phone.util.SmsHelper.openSmsConversation(context, target.number)
+                },
+                onAddToContacts = { pendingAddNumber = target.number },
+                onDeleteFromLog = {
+                  target.callLogId?.let { id ->
+                    try {
+                      context.contentResolver.delete(
+                        android.provider.CallLog.Calls.CONTENT_URI,
+                        "${android.provider.CallLog.Calls._ID}=?",
+                        arrayOf(id.toString())
+                      )
+                    } catch (_: Exception) {}
+                  }
+                  contactCard = null
+                  viewModel.loadCallLogs(context)
+                }
+              )
+            }
+          }
+        }
+      }
+    }
 
     if (activeCallState != null && isIncomingRinging && !isLocked && !expandIncomingCallToFullScreen) {
       FloatingIncomingCallBanner(
@@ -371,7 +566,19 @@ fun DialerScreen(
       )
     }
 
-    val showFullScreenCall = activeCallState != null && (!isIncomingRinging || isLocked || expandIncomingCallToFullScreen)
+    val callDisconnected = activeCallState?.state == android.telecom.Call.STATE_DISCONNECTED
+    val showFullScreenCall = activeCallState != null &&
+      !callDisconnected &&
+      !callUiMinimized &&
+      (!isIncomingRinging || isLocked || expandIncomingCallToFullScreen)
+
+    if (activeCallState != null && !callDisconnected && callUiMinimized) {
+      ReturnToCallChip(
+        state = activeCallState!!,
+        onOpen = { callUiMinimized = false },
+        modifier = Modifier.align(Alignment.TopCenter)
+      )
+    }
 
     AnimatedVisibility(
       visible = showFullScreenCall,
@@ -394,6 +601,63 @@ fun DialerScreen(
       ActiveCallScreen()
     }
 
+    val sheetNumber = pendingAddNumber
+    if (sheetNumber != null) {
+      androidx.compose.material3.ModalBottomSheet(
+        onDismissRequest = { pendingAddNumber = null },
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+      ) {
+        Column(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp)
+            .padding(bottom = 28.dp)
+        ) {
+          Text(
+            text = sheetNumber,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface
+          )
+          Spacer(modifier = Modifier.height(12.dp))
+          AddNumberSheetRow(
+            icon = Icons.Rounded.PersonAdd,
+            title = "Создать новый контакт"
+          ) {
+            contactCard = org.openui.phone.ui.components.ContactCardTarget.Edit(
+              contact = null,
+              initialNumber = sheetNumber
+            )
+            pendingAddNumber = null
+          }
+          AddNumberSheetRow(
+            icon = Icons.Rounded.Contacts,
+            title = "Добавить к существующему"
+          ) {
+            pickerNumber = sheetNumber
+            pendingAddNumber = null
+          }
+        }
+      }
+    }
+
+    val numberForExisting = pickerNumber
+    if (numberForExisting != null) {
+      org.openui.phone.ui.components.ContactSinglePickerDialog(
+        title = "Добавить номер к контакту",
+        contacts = contacts,
+        onSelect = { contact ->
+          org.openui.phone.repository.ContactsRepository.addPhoneToContact(
+            context,
+            contact.id,
+            numberForExisting
+          )
+          viewModel.loadContacts(context)
+        },
+        onDismiss = { pickerNumber = null }
+      )
+    }
+
     if (showAboutDialog) {
       org.openui.phone.ui.components.AboutOpenUiDialog(
         onDismiss = { showAboutDialog = false }
@@ -402,8 +666,7 @@ fun DialerScreen(
 
     if (showSettingsDialog) {
       org.openui.phone.ui.components.SettingsDialog(
-        onDismiss = { showSettingsDialog = false },
-        onRequestDefaultDialer = onRequestDefaultDialer
+        onDismiss = { showSettingsDialog = false }
       )
     }
   }
@@ -413,6 +676,7 @@ fun DialerScreen(
 @Composable
 private fun DialpadContent(
   number: String,
+  bottomPadding: Dp,
   onDigitClick: (String) -> Unit,
   onDigitLongClick: (digit: String, symbol: String) -> Unit,
   onBackspaceClick: () -> Unit,
@@ -450,7 +714,7 @@ private fun DialpadContent(
     Box(
       modifier = Modifier
         .fillMaxWidth()
-        .padding(bottom = 85.dp, start = 24.dp, end = 24.dp),
+        .padding(bottom = bottomPadding, start = 24.dp, end = 24.dp),
       contentAlignment = Alignment.Center
     ) {
       if (number.isEmpty()) {
@@ -562,5 +826,87 @@ private fun DialpadContent(
         }
       }
     }
+  }
+}
+
+@Composable
+private fun ReturnToCallChip(
+  state: org.openui.phone.service.ActiveCallState,
+  onOpen: () -> Unit,
+  modifier: Modifier = Modifier
+) {
+  val minutes = state.durationSeconds / 60
+  val seconds = state.durationSeconds % 60
+  val duration = String.format("%02d:%02d", minutes, seconds)
+
+  Surface(
+    shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
+    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    shadowElevation = 10.dp,
+    modifier = modifier
+      .statusBarsPadding()
+      .padding(top = 8.dp)
+      .clickable(
+        interactionSource = remember { MutableInteractionSource() },
+        indication = androidx.compose.material3.ripple(color = MaterialTheme.colorScheme.primary)
+      ) { onOpen() }
+      .testTag("return_to_call_chip")
+  ) {
+    Row(
+      modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+      verticalAlignment = Alignment.CenterVertically
+    ) {
+      Icon(
+        imageVector = Icons.Rounded.Phone,
+        contentDescription = null,
+        tint = org.openui.phone.ui.theme.DialerGreen,
+        modifier = Modifier.size(18.dp)
+      )
+      Spacer(modifier = Modifier.width(8.dp))
+      Text(
+        text = state.name.ifBlank { state.number },
+        fontSize = 13.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.onSurface,
+        maxLines = 1,
+        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+      )
+      Spacer(modifier = Modifier.width(8.dp))
+      Text(
+        text = duration,
+        fontSize = 12.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+      )
+    }
+  }
+}
+
+@Composable
+private fun AddNumberSheetRow(
+  icon: androidx.compose.ui.graphics.vector.ImageVector,
+  title: String,
+  onClick: () -> Unit
+) {
+  Row(
+    modifier = Modifier
+      .fillMaxWidth()
+      .clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
+      .clickable(onClick = onClick)
+      .padding(horizontal = 8.dp, vertical = 12.dp),
+    verticalAlignment = Alignment.CenterVertically
+  ) {
+    Icon(
+      imageVector = icon,
+      contentDescription = null,
+      tint = MaterialTheme.colorScheme.primary,
+      modifier = Modifier.size(22.dp)
+    )
+    Spacer(modifier = Modifier.width(14.dp))
+    Text(
+      text = title,
+      fontSize = 15.sp,
+      fontWeight = FontWeight.Medium,
+      color = MaterialTheme.colorScheme.onSurface
+    )
   }
 }

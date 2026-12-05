@@ -1,6 +1,21 @@
 package org.openui.phone.ui.components
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -12,22 +27,23 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Surface
@@ -36,30 +52,64 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
-import org.openui.phone.R
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.openui.phone.ui.theme.AppThemeMode
-import org.openui.phone.ui.theme.DialerGreen
 import org.openui.phone.ui.theme.ThemeManager
+import org.openui.phone.util.AppBackgroundStore
+import org.openui.phone.util.AppBackgroundType
+
 
 @Composable
-fun SettingsDialog(
-  onDismiss: () -> Unit,
-  onRequestDefaultDialer: () -> Unit
-) {
+fun SettingsDialog(onDismiss: () -> Unit) {
   val context = LocalContext.current
   val currentThemeMode by ThemeManager.themeMode.collectAsState()
   val isDark = isSystemInDarkTheme()
+
+  val backgroundVersion by AppBackgroundStore.version.collectAsState()
+  val backgroundFile = remember(backgroundVersion) { AppBackgroundStore.file(context) }
+  val backgroundType = remember(backgroundVersion) { AppBackgroundStore.type(context) }
+
+  var cropSource by remember { mutableStateOf<Bitmap?>(null) }
+  var showCropDialog by remember { mutableStateOf(false) }
+  var appearanceExpanded by remember { mutableStateOf(false) }
+  val scope = rememberCoroutineScope()
+
+  val backgroundPicker = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.GetContent()
+  ) { uri ->
+    if (uri == null) return@rememberLauncherForActivityResult
+    when (AppBackgroundStore.detectType(context, uri)) {
+      AppBackgroundType.GIF -> AppBackgroundStore.saveGif(context, uri)
+      AppBackgroundType.VIDEO -> AppBackgroundStore.saveVideo(context, uri)
+      else -> scope.launch {
+        val bitmap = withContext(Dispatchers.IO) { decodeBackgroundBitmap(context, uri) }
+        if (bitmap != null) {
+          cropSource = bitmap
+          showCropDialog = true
+        }
+      }
+    }
+  }
 
   val isM3E = currentThemeMode == AppThemeMode.MATERIAL_3_EXPRESSIVE
   val dialogBg = if (isM3E) MaterialTheme.colorScheme.surface else if (isDark) Color(0xFF1E1E28) else Color(0xFFF7F7FA)
@@ -73,19 +123,19 @@ fun SettingsDialog(
       modifier = Modifier
         .fillMaxWidth()
         .padding(horizontal = 4.dp)
+        .heightIn(max = 660.dp)
         .testTag("settings_dialog")
     ) {
       Column(
         modifier = Modifier
           .fillMaxWidth()
-          .padding(24.dp)
+          .verticalScroll(rememberScrollState())
+          .padding(20.dp)
       ) {
-        Row(
-          verticalAlignment = Alignment.CenterVertically
-        ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
           Box(
             modifier = Modifier
-              .size(42.dp)
+              .size(40.dp)
               .clip(CircleShape)
               .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)),
             contentAlignment = Alignment.Center
@@ -94,12 +144,10 @@ fun SettingsDialog(
               imageVector = Icons.Rounded.Settings,
               contentDescription = null,
               tint = MaterialTheme.colorScheme.primary,
-              modifier = Modifier.size(24.dp)
+              modifier = Modifier.size(22.dp)
             )
           }
-
-          Spacer(modifier = Modifier.width(14.dp))
-
+          Spacer(modifier = Modifier.width(12.dp))
           Text(
             text = "Настройки",
             fontSize = 22.sp,
@@ -108,109 +156,109 @@ fun SettingsDialog(
           )
         }
 
-        Spacer(modifier = Modifier.height(20.dp))
+        Spacer(modifier = Modifier.height(16.dp))
 
-        // Theme Section Header
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          modifier = Modifier.padding(bottom = 8.dp)
+        SettingsSection(
+          icon = Icons.Rounded.Palette,
+          title = "Оформление",
+          expanded = appearanceExpanded,
+          onToggle = { appearanceExpanded = !appearanceExpanded },
+          cardBg = cardBg
         ) {
-          Icon(
-            imageVector = Icons.Rounded.Palette,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(18.dp)
+          ThemeRow(
+            title = "OpenUI Project Style",
+            selected = currentThemeMode == AppThemeMode.OPEN_UI,
+            onClick = { ThemeManager.setThemeMode(context, AppThemeMode.OPEN_UI) }
           )
-          Spacer(modifier = Modifier.width(8.dp))
-          Text(
-            text = "Выбор темы оформления",
-            fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.primary
+          Spacer(modifier = Modifier.height(6.dp))
+          ThemeRow(
+            title = "Material 3 Expressive",
+            selected = currentThemeMode == AppThemeMode.MATERIAL_3_EXPRESSIVE,
+            onClick = { ThemeManager.setThemeMode(context, AppThemeMode.MATERIAL_3_EXPRESSIVE) }
           )
-        }
-
-        // Theme 1: OpenUI Project Style (Default)
-        ThemeOptionCard(
-          title = AppThemeMode.OPEN_UI.title,
-          subtitle = AppThemeMode.OPEN_UI.subtitle,
-          badge = "По умолчанию",
-          isSelected = currentThemeMode == AppThemeMode.OPEN_UI,
-          activeColor = DialerGreen,
-          cardBg = cardBg,
-          textMuted = textMuted,
-          onClick = {
-            ThemeManager.setThemeMode(context, AppThemeMode.OPEN_UI)
+          Spacer(modifier = Modifier.height(14.dp))
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+              imageVector = Icons.Rounded.Wallpaper,
+              contentDescription = null,
+              tint = MaterialTheme.colorScheme.primary,
+              modifier = Modifier.size(16.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+              text = "Фон приложения",
+              fontSize = 13.sp,
+              fontWeight = FontWeight.SemiBold,
+              color = MaterialTheme.colorScheme.onSurface
+            )
           }
-        )
+
+          Spacer(modifier = Modifier.height(8.dp))
+
+          if (backgroundFile != null) {
+            val previewBitmap = remember(backgroundVersion, backgroundFile) {
+              BitmapFactory.decodeFile(backgroundFile.absolutePath)
+            }
+            if (previewBitmap != null) {
+              Image(
+                bitmap = previewBitmap.asImageBitmap(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .height(130.dp)
+                  .clip(RoundedCornerShape(16.dp))
+                  .testTag("background_preview")
+              )
+              Spacer(modifier = Modifier.height(8.dp))
+            }
+          }
+
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            OutlinedButton(
+              onClick = { backgroundPicker.launch("*/*") },
+              shape = RoundedCornerShape(20.dp),
+              modifier = Modifier
+                .weight(1f)
+                .testTag("background_pick")
+            ) {
+              Text(if (backgroundFile == null) "Фото / GIF / Видео" else "Заменить")
+            }
+
+            if (backgroundFile != null) {
+              TextButton(
+                onClick = { AppBackgroundStore.clear(context) },
+                modifier = Modifier.testTag("background_clear")
+              ) {
+                Icon(
+                  imageVector = Icons.Rounded.Delete,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.error,
+                  modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("Удалить", color = MaterialTheme.colorScheme.error)
+              }
+            }
+          }
+
+          if (backgroundType == AppBackgroundType.GIF || backgroundType == AppBackgroundType.VIDEO) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+              text = if (backgroundType == AppBackgroundType.VIDEO) "Видео-фон" else "Анимированный GIF-фон",
+              fontSize = 11.sp,
+              color = textMuted
+            )
+          }
+        }
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        // Theme 2: Material 3 Expressive
-        ThemeOptionCard(
-          title = AppThemeMode.MATERIAL_3_EXPRESSIVE.title,
-          subtitle = AppThemeMode.MATERIAL_3_EXPRESSIVE.subtitle,
-          badge = "Google M3E",
-          isSelected = currentThemeMode == AppThemeMode.MATERIAL_3_EXPRESSIVE,
-          activeColor = Color(0xFFA88BFF),
-          cardBg = cardBg,
-          textMuted = textMuted,
-          onClick = {
-            ThemeManager.setThemeMode(context, AppThemeMode.MATERIAL_3_EXPRESSIVE)
-          }
-        )
-
-        Spacer(modifier = Modifier.height(20.dp))
-
-        // Default Dialer Action
-        Card(
-          shape = RoundedCornerShape(18.dp),
-          colors = CardDefaults.cardColors(containerColor = cardBg),
-          modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = {
-              onDismiss()
-              onRequestDefaultDialer()
-            })
-        ) {
-          Row(
-            modifier = Modifier
-              .fillMaxWidth()
-              .padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically
-          ) {
-            Box(
-              modifier = Modifier
-                .size(36.dp)
-                .clip(CircleShape)
-                .background(DialerGreen.copy(alpha = 0.15f)),
-              contentAlignment = Alignment.Center
-            ) {
-              Icon(
-                imageVector = Icons.Rounded.Phone,
-                contentDescription = null,
-                tint = DialerGreen,
-                modifier = Modifier.size(20.dp)
-              )
-            }
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-              Text(
-                text = stringResource(R.string.menu_set_default),
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurface
-              )
-              Text(
-                text = "Назначить основным приложением",
-                fontSize = 12.sp,
-                color = textMuted
-              )
-            }
-          }
-        }
-
-        Spacer(modifier = Modifier.height(20.dp))
+        Spacer(modifier = Modifier.height(16.dp))
 
         Row(
           modifier = Modifier.fillMaxWidth(),
@@ -228,87 +276,146 @@ fun SettingsDialog(
       }
     }
   }
+
+  if (showCropDialog) {
+    cropSource?.let { bitmap ->
+      BackgroundCropDialog(
+        source = bitmap,
+        onDismiss = {
+          showCropDialog = false
+          cropSource = null
+        },
+        onConfirm = { cropped ->
+          AppBackgroundStore.saveBitmap(context, cropped)
+          showCropDialog = false
+          cropSource = null
+        }
+      )
+    }
+  }
 }
 
 @Composable
-private fun ThemeOptionCard(
+private fun SettingsSection(
+  icon: ImageVector,
   title: String,
-  subtitle: String,
-  badge: String,
-  isSelected: Boolean,
-  activeColor: Color,
+  expanded: Boolean,
+  onToggle: () -> Unit,
   cardBg: Color,
-  textMuted: Color,
-  onClick: () -> Unit
+  content: @Composable () -> Unit
 ) {
-  val borderColor by animateColorAsState(
-    targetValue = if (isSelected) activeColor else Color.Transparent,
-    label = "theme_border"
+  val rotation by animateFloatAsState(
+    targetValue = if (expanded) 180f else 0f,
+    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+    label = "settings_chevron"
   )
 
-  Card(
-    shape = RoundedCornerShape(20.dp),
-    colors = CardDefaults.cardColors(containerColor = cardBg),
+  Column(
     modifier = Modifier
       .fillMaxWidth()
-      .border(2.dp, borderColor, RoundedCornerShape(20.dp))
-      .clickable(onClick = onClick)
-      .testTag("theme_card_$title")
+      .clip(RoundedCornerShape(20.dp))
+      .background(cardBg)
+      .padding(14.dp)
   ) {
     Row(
       modifier = Modifier
         .fillMaxWidth()
-        .padding(14.dp),
+        .clickable(onClick = onToggle),
       verticalAlignment = Alignment.CenterVertically
     ) {
-      RadioButton(
-        selected = isSelected,
-        onClick = onClick,
-        colors = RadioButtonDefaults.colors(selectedColor = activeColor)
+      Icon(
+        imageVector = icon,
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.size(20.dp)
       )
+      Spacer(modifier = Modifier.width(10.dp))
+      Text(
+        text = title,
+        fontSize = 15.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.weight(1f)
+      )
+      Icon(
+        imageVector = Icons.Rounded.ExpandMore,
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier
+          .size(20.dp)
+          .rotate(rotation)
+      )
+    }
 
-      Spacer(modifier = Modifier.width(8.dp))
-
-      Column(modifier = Modifier.weight(1f)) {
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically
-        ) {
-          Text(
-            text = title,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.weight(1f, fill = false)
-          )
-          Spacer(modifier = Modifier.width(8.dp))
-          Box(
-            modifier = Modifier
-              .clip(RoundedCornerShape(8.dp))
-              .background(activeColor.copy(alpha = 0.18f))
-              .padding(horizontal = 8.dp, vertical = 3.dp)
-          ) {
-            Text(
-              text = badge,
-              fontSize = 11.sp,
-              fontWeight = FontWeight.SemiBold,
-              color = activeColor,
-              maxLines = 1,
-              softWrap = false
-            )
-          }
-        }
-
-        Spacer(modifier = Modifier.height(4.dp))
-
-        Text(
-          text = subtitle,
-          fontSize = 12.sp,
-          color = textMuted,
-          lineHeight = 16.sp
-        )
+    AnimatedVisibility(
+      visible = expanded,
+      enter = expandVertically(
+        animationSpec = spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow),
+        expandFrom = Alignment.Top
+      ) + fadeIn(animationSpec = tween(180)),
+      exit = shrinkVertically(
+        animationSpec = spring(dampingRatio = 1f, stiffness = Spring.StiffnessMediumLow),
+        shrinkTowards = Alignment.Top
+      ) + fadeOut(animationSpec = tween(120))
+    ) {
+      Column(modifier = Modifier.padding(top = 10.dp)) {
+        content()
       }
     }
+  }
+}
+
+@Composable
+private fun ThemeRow(
+  title: String,
+  selected: Boolean,
+  onClick: () -> Unit
+) {
+  val borderColor by animateColorAsState(
+    targetValue = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+    label = "theme_row_border"
+  )
+  Row(
+    modifier = Modifier
+      .fillMaxWidth()
+      .clip(RoundedCornerShape(16.dp))
+      .border(2.dp, borderColor, RoundedCornerShape(16.dp))
+      .clickable(onClick = onClick)
+      .padding(horizontal = 6.dp, vertical = 2.dp)
+      .testTag("settings_theme_$title"),
+    verticalAlignment = Alignment.CenterVertically
+  ) {
+    RadioButton(
+      selected = selected,
+      onClick = onClick,
+      colors = RadioButtonDefaults.colors(selectedColor = MaterialTheme.colorScheme.primary)
+    )
+    Text(
+      text = title,
+      fontSize = 14.sp,
+      fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+      color = MaterialTheme.colorScheme.onSurface
+    )
+  }
+}
+
+private fun decodeBackgroundBitmap(context: android.content.Context, uri: Uri): Bitmap? {
+  return try {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    context.contentResolver.openInputStream(uri)?.use {
+      BitmapFactory.decodeStream(it, null, bounds)
+    }
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+
+    var sample = 1
+    val maxSide = maxOf(bounds.outWidth, bounds.outHeight)
+    while (maxSide / sample > 2200) sample *= 2
+
+    val options = BitmapFactory.Options().apply { inSampleSize = sample }
+    context.contentResolver.openInputStream(uri)?.use {
+      BitmapFactory.decodeStream(it, null, options)
+    }
+  } catch (_: Throwable) {
+    null
   }
 }

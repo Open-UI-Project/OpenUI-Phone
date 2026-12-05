@@ -61,7 +61,7 @@
     <string name="no_tracking">No tracking</string>
     <string name="community">Community</string>
     <string name="github_project">Project GitHub</string>
-    <string name="version_badge">v2.0.1 • Open Source</string>
+    <string name="version_badge">v2.0.3 • Open Source</string>
 
     <!-- Toasts & System -->
     <string name="app_already_default">App is already the default dialer</string>

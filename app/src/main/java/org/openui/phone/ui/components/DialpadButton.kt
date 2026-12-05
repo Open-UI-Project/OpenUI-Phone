@@ -1,5 +1,6 @@
 package org.openui.phone.ui.components
 
+import android.view.HapticFeedbackConstants
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -31,14 +32,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import android.view.HapticFeedbackConstants
 import org.openui.phone.model.DialpadButtonData
 import org.openui.phone.ui.theme.AppThemeMode
 import org.openui.phone.ui.theme.LocalAppThemeMode
@@ -50,144 +49,27 @@ fun DialpadButton(
   onLongClick: ((String) -> Unit)? = null,
   modifier: Modifier = Modifier
 ) {
-  val themeMode = LocalAppThemeMode.current
-  if (themeMode == AppThemeMode.MATERIAL_3_EXPRESSIVE) {
-    M3ExpressiveDialpadButton(
-      item = item,
-      onClick = onClick,
-      onLongClick = onLongClick,
-      modifier = modifier
-    )
-  } else {
-    OpenUiDialpadButton(
-      item = item,
-      onClick = onClick,
-      onLongClick = onLongClick,
-      modifier = modifier
-    )
-  }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun M3ExpressiveDialpadButton(
-  item: DialpadButtonData,
-  onClick: (String) -> Unit,
-  onLongClick: ((String) -> Unit)? = null,
-  modifier: Modifier = Modifier
-) {
-  val view = LocalView.current
-  val interactionSource = remember { MutableInteractionSource() }
-  val isPressed by interactionSource.collectIsPressedAsState()
-
-  val scale by animateFloatAsState(
-    targetValue = if (isPressed) 0.90f else 1.0f,
-    animationSpec = spring(
-      dampingRatio = 0.75f,
-      stiffness = Spring.StiffnessMedium
-    ),
-    label = "m3e_button_scale"
-  )
-
-  val buttonBg by animateColorAsState(
-    targetValue = if (isPressed) {
-      MaterialTheme.colorScheme.primaryContainer
-    } else {
-      MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
-    },
-    animationSpec = spring(stiffness = Spring.StiffnessHigh),
-    label = "m3e_button_bg"
-  )
-
-  val digitColor by animateColorAsState(
-    targetValue = if (isPressed) {
-      MaterialTheme.colorScheme.onPrimaryContainer
-    } else {
-      MaterialTheme.colorScheme.onSurface
-    },
-    label = "m3e_digit_color"
-  )
-
-  Box(
+  DialpadTouchCell(
+    item = item,
+    isM3E = LocalAppThemeMode.current == AppThemeMode.MATERIAL_3_EXPRESSIVE,
+    onClick = onClick,
+    onLongClick = onLongClick,
     modifier = modifier
-      .size(76.dp)
-      .graphicsLayer {
-        scaleX = scale
-        scaleY = scale
-      }
-      .clip(CircleShape)
-      .background(buttonBg)
-      .combinedClickable(
-        interactionSource = interactionSource,
-        indication = ripple(color = MaterialTheme.colorScheme.primary),
-        onClick = {
-          view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-          onClick(item.digit)
-        },
-        onLongClick = {
-          view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-          if (onLongClick != null) {
-            onLongClick(item.digit)
-          } else {
-            onClick(item.digit)
-          }
-        }
-      )
-      .testTag("dialpad_button_${item.digit}"),
-    contentAlignment = Alignment.Center
-  ) {
-    Column(
-      horizontalAlignment = Alignment.CenterHorizontally,
-      verticalArrangement = Arrangement.Center
-    ) {
-      Text(
-        text = item.digit,
-        color = digitColor,
-        fontSize = 32.sp,
-        fontWeight = FontWeight.Bold,
-        lineHeight = 34.sp
-      )
-
-      when {
-        item.isVoicemail -> {
-          VoicemailIcon(
-            modifier = Modifier.padding(top = 2.dp),
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-          )
-        }
-        item.symbol.isNotEmpty() -> {
-          Text(
-            text = item.symbol,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Bold,
-            lineHeight = 14.sp
-          )
-        }
-        item.latinT9.isNotEmpty() -> {
-          Text(
-            text = item.latinT9,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold,
-            letterSpacing = 1.2.sp,
-            textAlign = TextAlign.Center
-          )
-        }
-        else -> {
-          Box(modifier = Modifier.height(14.dp))
-        }
-      }
-    }
-  }
+  )
 }
 
+/**
+ * One dialpad key. The whole cell (88x76 dp / 104x76 dp) is a touch target, and
+ * only the inner circle is painted — so a tap anywhere in the cell works instead
+ * of requiring a precise hit on the digit.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun OpenUiDialpadButton(
+private fun DialpadTouchCell(
   item: DialpadButtonData,
+  isM3E: Boolean,
   onClick: (String) -> Unit,
-  onLongClick: ((String) -> Unit)? = null,
+  onLongClick: ((String) -> Unit)?,
   modifier: Modifier = Modifier
 ) {
   val view = LocalView.current
@@ -197,32 +79,31 @@ private fun OpenUiDialpadButton(
 
   val scale by animateFloatAsState(
     targetValue = if (isPressed) 0.92f else 1.0f,
-    animationSpec = spring(
-      dampingRatio = 0.8f,
-      stiffness = Spring.StiffnessMedium
-    ),
-    label = "button_press_scale"
+    animationSpec = spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMedium),
+    label = "dialpad_press_scale"
   )
 
-  val pressBgColor by animateColorAsState(
+  val circleColor by animateColorAsState(
     targetValue = when {
+      isPressed && isM3E -> MaterialTheme.colorScheme.primaryContainer
+      isM3E -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
       isPressed && isDark -> Color(0x33FFFFFF)
-      isPressed && !isDark -> Color(0x1F000000)
+      isPressed -> Color(0x1F000000)
       else -> Color.Transparent
     },
     animationSpec = spring(stiffness = Spring.StiffnessHigh),
-    label = "button_press_bg"
+    label = "dialpad_circle_color"
   )
+
+  val digitColor = when {
+    isM3E && isPressed -> MaterialTheme.colorScheme.onPrimaryContainer
+    isM3E -> MaterialTheme.colorScheme.onSurface
+    else -> MaterialTheme.colorScheme.onBackground
+  }
 
   Box(
     modifier = modifier
-      .size(width = 96.dp, height = 66.dp)
-      .graphicsLayer {
-        scaleX = scale
-        scaleY = scale
-      }
-      .clip(CircleShape)
-      .background(pressBgColor)
+      .size(width = if (isM3E) 88.dp else 104.dp, height = 76.dp)
       .combinedClickable(
         interactionSource = interactionSource,
         indication = ripple(color = MaterialTheme.colorScheme.onBackground),
@@ -232,73 +113,76 @@ private fun OpenUiDialpadButton(
         },
         onLongClick = {
           view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-          if (onLongClick != null) {
-            onLongClick(item.digit)
-          } else {
-            onClick(item.digit)
-          }
+          if (onLongClick != null) onLongClick(item.digit) else onClick(item.digit)
         }
       )
       .testTag("dialpad_button_${item.digit}"),
     contentAlignment = Alignment.Center
   ) {
-    Column(
-      horizontalAlignment = Alignment.CenterHorizontally,
-      verticalArrangement = Arrangement.Center
+    Box(
+      modifier = Modifier
+        .size(if (isM3E) 72.dp else 68.dp)
+        .graphicsLayer {
+          scaleX = scale
+          scaleY = scale
+        }
+        .clip(CircleShape)
+        .background(circleColor),
+      contentAlignment = Alignment.Center
     ) {
-      Text(
-        text = item.digit,
-        color = MaterialTheme.colorScheme.onBackground,
-        fontSize = 38.sp,
-        fontWeight = FontWeight.Normal,
-        lineHeight = 40.sp
-      )
+      Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+      ) {
+        Text(
+          text = item.digit,
+          color = digitColor,
+          fontSize = if (isM3E) 32.sp else 36.sp,
+          fontWeight = if (isM3E) FontWeight.Bold else FontWeight.Normal,
+          lineHeight = if (isM3E) 34.sp else 38.sp
+        )
 
-      when {
-        item.isVoicemail -> {
-          VoicemailIcon(
-            modifier = Modifier
-              .padding(top = 3.dp)
-              .height(10.dp)
-          )
-        }
-        item.symbol.isNotEmpty() -> {
-          Text(
-            text = item.symbol,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
-            lineHeight = 14.sp,
-            modifier = Modifier.padding(top = 1.dp)
-          )
-        }
-        item.latinT9.isNotEmpty() -> {
-          Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(top = 1.dp)
-          ) {
+        when {
+          item.isVoicemail -> {
+            VoicemailIcon(
+              modifier = Modifier.padding(top = 2.dp),
+              color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+          }
+          item.symbol.isNotEmpty() -> {
+            Text(
+              text = item.symbol,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              fontSize = 13.sp,
+              fontWeight = FontWeight.Bold,
+              lineHeight = 14.sp
+            )
+          }
+          item.latinT9.isNotEmpty() -> {
             Text(
               text = item.latinT9,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
-              fontSize = 10.sp,
-              fontWeight = FontWeight.Normal,
-              letterSpacing = 0.5.sp,
-              lineHeight = 11.sp,
+              fontSize = if (isM3E) 11.sp else 10.sp,
+              fontWeight = if (isM3E) FontWeight.SemiBold else FontWeight.Normal,
+              letterSpacing = if (isM3E) 1.2.sp else 0.6.sp,
+              lineHeight = 12.sp,
               textAlign = TextAlign.Center
             )
-            Text(
-              text = item.cyrillicT9,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-              fontSize = 10.sp,
-              fontWeight = FontWeight.Normal,
-              letterSpacing = 0.3.sp,
-              lineHeight = 11.sp,
-              textAlign = TextAlign.Center
-            )
+            if (!isM3E && item.cyrillicT9.isNotEmpty()) {
+              Text(
+                text = item.cyrillicT9,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Normal,
+                letterSpacing = 0.3.sp,
+                lineHeight = 11.sp,
+                textAlign = TextAlign.Center
+              )
+            }
           }
-        }
-        else -> {
-          Box(modifier = Modifier.height(14.dp))
+          else -> {
+            Box(modifier = Modifier.height(14.dp))
+          }
         }
       }
     }

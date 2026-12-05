@@ -40,7 +40,7 @@ class MainActivity : ComponentActivity() {
     viewModel.loadCallLogs(this)
     viewModel.loadContacts(this)
     viewModel.registerContentObservers(this)
-    requestDefaultDialerRole(forcePrompt = true)
+    requestDefaultDialerRole(forcePrompt = false)
     checkOverlayPermission()
   }
 
@@ -60,6 +60,7 @@ class MainActivity : ComponentActivity() {
     InCallManager.init(this)
     viewModel.initPreferences(this)
     enableEdgeToEdge()
+    applyHighestRefreshRate()
 
     lifecycleScope.launch {
       InCallManager.activeCall.collect { state ->
@@ -73,6 +74,7 @@ class MainActivity : ComponentActivity() {
 
     org.openui.phone.service.CallNotificationManager.setupNotificationChannels(this)
     org.openui.phone.ui.theme.ThemeManager.init(this)
+    org.openui.phone.util.ContactsStorageStore.init(this)
     handleAnswerIntent(intent)
     handleDialOrCallIntent(intent)
 
@@ -82,17 +84,19 @@ class MainActivity : ComponentActivity() {
           if (!hasRequiredPermissions()) {
             requestRequiredPermissions()
           } else {
-            requestDefaultDialerRole(forcePrompt = true)
+            requestDefaultDialerRole(forcePrompt = false)
+            checkOverlayPermission(forcePrompt = true)
           }
         }
 
         Surface(
-          modifier = Modifier.fillMaxSize()
+          modifier = Modifier.fillMaxSize(),
+          color = androidx.compose.ui.graphics.Color.Transparent
         ) {
           DialerScreen(
             viewModel = viewModel,
             onRequestDefaultDialer = {
-              requestDefaultDialerRole(forcePrompt = true)
+              requestDefaultDialerRole(forcePrompt = true, notifyIfAlreadyDefault = true)
               checkOverlayPermission(forcePrompt = true)
             }
           )
@@ -185,10 +189,29 @@ class MainActivity : ComponentActivity() {
 
   override fun onResume() {
     super.onResume()
+    org.openui.phone.service.AppVisibility.isForeground = true
+    org.openui.phone.service.IncomingCallOverlay.hide()
+    applyHighestRefreshRate()
     if (hasRequiredPermissions()) {
       viewModel.registerContentObservers(this)
       viewModel.loadCallLogs(this)
       viewModel.loadContacts(this)
+    }
+  }
+
+  override fun onPause() {
+    super.onPause()
+    org.openui.phone.service.AppVisibility.isForeground = false
+    // Keep call controls available while the user is in other apps: the island
+    // becomes a compact in-call card (speaker / mute / end).
+    val state = org.openui.phone.service.InCallManager.activeCall.value
+    val ongoing = state != null && (
+      state.state == android.telecom.Call.STATE_ACTIVE ||
+        state.state == android.telecom.Call.STATE_DIALING ||
+        state.state == android.telecom.Call.STATE_CONNECTING
+      )
+    if (ongoing && state != null) {
+      org.openui.phone.service.IncomingCallOverlay.showActive(this, state)
     }
   }
 
@@ -216,6 +239,9 @@ class MainActivity : ComponentActivity() {
     }
     if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
       permissionsNeeded.add(Manifest.permission.READ_CONTACTS)
+    }
+    if (ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+      permissionsNeeded.add(Manifest.permission.WRITE_CONTACTS)
     }
     if (ContextCompat.checkSelfPermission(this, Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) {
       permissionsNeeded.add(Manifest.permission.CALL_PHONE)
@@ -245,9 +271,9 @@ class MainActivity : ComponentActivity() {
     }
   }
 
-  fun requestDefaultDialerRole(forcePrompt: Boolean = false) {
+  fun requestDefaultDialerRole(forcePrompt: Boolean = false, notifyIfAlreadyDefault: Boolean = false) {
     if (isDefaultDialer()) {
-      if (forcePrompt) {
+      if (notifyIfAlreadyDefault) {
         android.widget.Toast.makeText(this, getString(R.string.app_already_default), android.widget.Toast.LENGTH_SHORT).show()
       }
       return
@@ -274,5 +300,44 @@ class MainActivity : ComponentActivity() {
         }
       }
     }
+  }
+
+  /**
+   * Requests the highest refresh rate the panel supports (e.g. 120/144/165 Hz)
+   * while keeping the current resolution. Some OEM panels report high refresh
+   * modes only through Display.Mode, so both preferredDisplayModeId and
+   * preferredRefreshRate are applied.
+   */
+  private fun applyHighestRefreshRate() {
+    try {
+      val display: android.view.Display? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        display
+      } else {
+        @Suppress("DEPRECATION")
+        windowManager.defaultDisplay
+      }
+      if (display == null) return
+
+      val modes = display.supportedModes
+      if (modes.isEmpty()) return
+
+      val current = display.mode
+      val sameResolution = modes.filter {
+        it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight
+      }
+      val candidates = sameResolution.ifEmpty { modes.toList() }
+      val fastest = candidates.maxByOrNull { it.refreshRate } ?: return
+
+      val attributes = window.attributes
+      if (attributes.preferredDisplayModeId == fastest.modeId &&
+        attributes.preferredRefreshRate == fastest.refreshRate
+      ) {
+        return
+      }
+
+      attributes.preferredDisplayModeId = fastest.modeId
+      attributes.preferredRefreshRate = fastest.refreshRate
+      window.attributes = attributes
+    } catch (_: Exception) {}
   }
 }

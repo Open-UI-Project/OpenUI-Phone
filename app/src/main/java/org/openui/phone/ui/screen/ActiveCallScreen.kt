@@ -133,10 +133,12 @@ fun ActiveCallScreen(
     }
   }
 
+  val wallpaperActive = org.openui.phone.ui.theme.LocalAppWallpaperActive.current
+
   Box(
     modifier = modifier
       .fillMaxSize()
-      .background(Color(0xFF14141E))
+      .background(if (wallpaperActive) Color.Transparent else Color(0xFF14141E))
       .testTag("active_call_screen")
   ) {
     if (photoBitmap != null) {
@@ -160,9 +162,9 @@ fun ActiveCallScreen(
           .background(
             Brush.verticalGradient(
               colors = listOf(
-                Color(0xFF242238),
-                Color(0xFF181824),
-                Color(0xFF12121A)
+                Color(0xFF242238).copy(alpha = if (wallpaperActive) 0.72f else 1f),
+                Color(0xFF181824).copy(alpha = if (wallpaperActive) 0.80f else 1f),
+                Color(0xFF12121A).copy(alpha = if (wallpaperActive) 0.88f else 1f)
               )
             )
           )

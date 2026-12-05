@@ -21,8 +21,8 @@ fun DialpadGrid(
   Column(
     modifier = modifier
       .fillMaxWidth()
-      .padding(horizontal = 24.dp),
-    verticalArrangement = Arrangement.spacedBy(16.dp),
+      .padding(horizontal = 16.dp),
+    verticalArrangement = Arrangement.spacedBy(12.dp),
     horizontalAlignment = Alignment.CenterHorizontally
   ) {
     gridItems.chunked(3).forEach { rowItems ->

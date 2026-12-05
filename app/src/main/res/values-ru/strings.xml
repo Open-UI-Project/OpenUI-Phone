@@ -61,7 +61,7 @@
     <string name="no_tracking">Без слежки</string>
     <string name="community">Сообщество</string>
     <string name="github_project">GitHub проекта</string>
-    <string name="version_badge">v2.0.1 • Open Source</string>
+    <string name="version_badge">v2.0.3 • Open Source</string>
 
     <!-- Toasts & System -->
     <string name="app_already_default">Приложение уже выбрано по умолчанию</string>

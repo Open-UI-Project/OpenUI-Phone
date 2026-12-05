@@ -170,7 +170,7 @@ fun AboutOpenUiDialog(
               .padding(horizontal = 12.dp, vertical = 4.dp)
           ) {
             Text(
-              text = stringResource(R.string.version_badge),
+              text = "v${org.openui.phone.BuildConfig.VERSION_NAME} • Open Source",
               fontSize = 12.sp,
               fontWeight = FontWeight.SemiBold,
               color = brandBlue

@@ -12,7 +12,7 @@ enum class AppThemeMode(val title: String, val subtitle: String) {
   ),
   MATERIAL_3_EXPRESSIVE(
     title = "Material 3 Expressive",
-    subtitle = "Выразительный стиль Material 3 Expressive с крупными формами и акцентной палитрой"
+    subtitle = "Динамическая тема Material You: палитра автоматически подстраивается под обои (Monet)"
   )
 }
 
