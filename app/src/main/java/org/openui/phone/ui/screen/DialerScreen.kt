@@ -124,8 +124,6 @@ fun DialerScreen(
   var showSettingsDialog by remember { mutableStateOf(false) }
 
   val activeCallState by InCallManager.activeCall.collectAsStateWithLifecycle()
-  var expandIncomingCallToFullScreen by remember { mutableStateOf(false) }
-  var callUiMinimized by remember { mutableStateOf(false) }
   var pendingAddNumber by remember { mutableStateOf<String?>(null) }
   var pickerNumber by remember { mutableStateOf<String?>(null) }
 
@@ -133,27 +131,13 @@ fun DialerScreen(
   val isLocked = keyguardManager?.isKeyguardLocked == true
   val isIncomingRinging = activeCallState?.state == android.telecom.Call.STATE_RINGING
 
-  LaunchedEffect(activeCallState?.state) {
-    if (activeCallState?.state != android.telecom.Call.STATE_RINGING) {
-      expandIncomingCallToFullScreen = false
-    }
-    if (activeCallState == null || activeCallState?.state == android.telecom.Call.STATE_DISCONNECTED) {
-      callUiMinimized = false
-    }
-  }
-
-  val isBackHandlerEnabled = showSettingsDialog || showAboutDialog || isMenuExpanded || (activeCallState != null) || (selectedTab == DialerTab.DIALPAD && rawNumber.isNotEmpty()) || selectedTab != DialerTab.RECENTS
+  val isBackHandlerEnabled = showSettingsDialog || showAboutDialog || isMenuExpanded || (selectedTab == DialerTab.DIALPAD && rawNumber.isNotEmpty()) || selectedTab != DialerTab.RECENTS
 
   BackHandler(enabled = isBackHandlerEnabled) {
     when {
       showSettingsDialog -> showSettingsDialog = false
       showAboutDialog -> showAboutDialog = false
       isMenuExpanded -> isMenuExpanded = false
-      activeCallState != null -> {
-        if (activeCallState?.state != android.telecom.Call.STATE_RINGING) {
-          callUiMinimized = true
-        }
-      }
       selectedTab == DialerTab.DIALPAD && rawNumber.isNotEmpty() -> viewModel.clearNumber()
       else -> {
         val handled = viewModel.navigateBack()
@@ -175,14 +159,7 @@ fun DialerScreen(
     if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.READ_CALL_LOG) != android.content.pm.PackageManager.PERMISSION_GRANTED ||
         androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.READ_CONTACTS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
       permissionLauncher.launch(
-        arrayOf(
-          android.Manifest.permission.READ_CALL_LOG,
-          android.Manifest.permission.WRITE_CALL_LOG,
-          android.Manifest.permission.READ_CONTACTS,
-          android.Manifest.permission.WRITE_CONTACTS,
-          android.Manifest.permission.READ_PHONE_STATE,
-          android.Manifest.permission.CALL_PHONE
-        )
+        org.openui.phone.util.AppPermissions.required().toTypedArray()
       )
     } else {
       viewModel.loadCallLogs(context)
@@ -369,14 +346,7 @@ fun DialerScreen(
               },
               onRequestPermissions = {
                 permissionLauncher.launch(
-                  arrayOf(
-                    android.Manifest.permission.READ_CALL_LOG,
-                    android.Manifest.permission.WRITE_CALL_LOG,
-                    android.Manifest.permission.READ_CONTACTS,
-                    android.Manifest.permission.WRITE_CONTACTS,
-                    android.Manifest.permission.READ_PHONE_STATE,
-                    android.Manifest.permission.CALL_PHONE
-                  )
+                  org.openui.phone.util.AppPermissions.required().toTypedArray()
                 )
               },
               onRefresh = {
@@ -402,14 +372,7 @@ fun DialerScreen(
               },
               onRequestPermissions = {
                 permissionLauncher.launch(
-                  arrayOf(
-                    android.Manifest.permission.READ_CALL_LOG,
-                    android.Manifest.permission.WRITE_CALL_LOG,
-                    android.Manifest.permission.READ_CONTACTS,
-                    android.Manifest.permission.WRITE_CONTACTS,
-                    android.Manifest.permission.READ_PHONE_STATE,
-                    android.Manifest.permission.CALL_PHONE
-                  )
+                  org.openui.phone.util.AppPermissions.required().toTypedArray()
                 )
               },
               onRefresh = {
@@ -556,49 +519,23 @@ fun DialerScreen(
       }
     }
 
-    if (activeCallState != null && isIncomingRinging && !isLocked && !expandIncomingCallToFullScreen) {
+    if (activeCallState != null && isIncomingRinging && !isLocked) {
       FloatingIncomingCallBanner(
         call = activeCallState!!,
         onAnswer = { InCallManager.answerCall() },
         onDecline = { InCallManager.rejectCall() },
-        onExpand = { expandIncomingCallToFullScreen = true },
+        onExpand = { InCallManager.openCallUi(context, force = true) },
         modifier = Modifier.align(Alignment.TopCenter)
       )
     }
 
     val callDisconnected = activeCallState?.state == android.telecom.Call.STATE_DISCONNECTED
-    val showFullScreenCall = activeCallState != null &&
-      !callDisconnected &&
-      !callUiMinimized &&
-      (!isIncomingRinging || isLocked || expandIncomingCallToFullScreen)
-
-    if (activeCallState != null && !callDisconnected && callUiMinimized) {
+    if (activeCallState != null && !callDisconnected && !isIncomingRinging) {
       ReturnToCallChip(
         state = activeCallState!!,
-        onOpen = { callUiMinimized = false },
+        onOpen = { InCallManager.openCallUi(context, force = true) },
         modifier = Modifier.align(Alignment.TopCenter)
       )
-    }
-
-    AnimatedVisibility(
-      visible = showFullScreenCall,
-      enter = slideInVertically(
-        initialOffsetY = { fullHeight -> fullHeight },
-        animationSpec = spring(
-          dampingRatio = 0.82f,
-          stiffness = Spring.StiffnessMediumLow
-        )
-      ) + fadeIn(
-        animationSpec = tween(350, easing = LinearOutSlowInEasing)
-      ),
-      exit = slideOutVertically(
-        targetOffsetY = { fullHeight -> fullHeight },
-        animationSpec = tween(280, easing = FastOutLinearInEasing)
-      ) + fadeOut(
-        animationSpec = tween(250)
-      )
-    ) {
-      ActiveCallScreen()
     }
 
     val sheetNumber = pendingAddNumber

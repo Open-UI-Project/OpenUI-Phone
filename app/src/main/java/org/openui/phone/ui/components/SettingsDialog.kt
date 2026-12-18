@@ -3,6 +3,7 @@ package org.openui.phone.ui.components
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -39,6 +40,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material3.Icon
@@ -47,6 +49,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -66,17 +69,22 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.openui.phone.BuildConfig
 import org.openui.phone.ui.theme.AppThemeMode
 import org.openui.phone.ui.theme.ThemeManager
 import org.openui.phone.util.AppBackgroundStore
 import org.openui.phone.util.AppBackgroundType
+import org.openui.phone.util.IconManager
+import org.openui.phone.util.UpdateChecker
 
 
 @Composable
@@ -92,7 +100,32 @@ fun SettingsDialog(onDismiss: () -> Unit) {
   var cropSource by remember { mutableStateOf<Bitmap?>(null) }
   var showCropDialog by remember { mutableStateOf(false) }
   var appearanceExpanded by remember { mutableStateOf(false) }
+  var iconSectionExpanded by remember { mutableStateOf(false) }
+  var updatesExpanded by remember { mutableStateOf(false) }
   val scope = rememberCoroutineScope()
+
+  val monetOpenUi by ThemeManager.monetOpenUi.collectAsState()
+  val monetM3E by ThemeManager.monetM3E.collectAsState()
+  val pillNavEnabled by ThemeManager.pillNavEnabled.collectAsState()
+  val fontVersion by ThemeManager.fontVersion.collectAsState()
+  val updateCheckEnabled by UpdateChecker.enabled.collectAsState()
+  val customFontName = remember(fontVersion) { ThemeManager.customFontName(context) }
+  val hasCustomFont = remember(fontVersion) { ThemeManager.customFontFile(context) != null }
+  var selectedIconId by remember { mutableStateOf(IconManager.currentId(context)) }
+
+  val fontPicker = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.GetContent()
+  ) { uri ->
+    if (uri == null) return@rememberLauncherForActivityResult
+    scope.launch {
+      val ok = withContext(Dispatchers.IO) { ThemeManager.importCustomFont(context, uri) }
+      Toast.makeText(
+        context,
+        if (ok) "Шрифт загружен" else "Не удалось загрузить шрифт. Поддерживаются .ttf и .otf",
+        Toast.LENGTH_SHORT
+      ).show()
+    }
+  }
 
   val backgroundPicker = rememberLauncherForActivityResult(
     contract = ActivityResultContracts.GetContent()
@@ -176,6 +209,89 @@ fun SettingsDialog(onDismiss: () -> Unit) {
             selected = currentThemeMode == AppThemeMode.MATERIAL_3_EXPRESSIVE,
             onClick = { ThemeManager.setThemeMode(context, AppThemeMode.MATERIAL_3_EXPRESSIVE) }
           )
+          Spacer(modifier = Modifier.height(12.dp))
+
+          val monetEnabledForTheme = if (isM3E) monetM3E else monetOpenUi
+          SettingsSwitchRow(
+            title = "Monet (динамические цвета)",
+            subtitle = if (isM3E) {
+              "По умолчанию включён для Material 3 Expressive. Берёт палитру из обоев (Android 12+)."
+            } else {
+              "По умолчанию выключен для OpenUI Project Style. При включении берёт палитру из обоев (Android 12+)."
+            },
+            checked = monetEnabledForTheme,
+            onCheckedChange = { ThemeManager.setMonetEnabled(context, currentThemeMode, it) },
+            modifier = Modifier.testTag("settings_monet_switch")
+          )
+
+          Spacer(modifier = Modifier.height(8.dp))
+
+          Column(
+            modifier = Modifier
+              .fillMaxWidth()
+              .clip(RoundedCornerShape(14.dp))
+              .padding(vertical = 2.dp)
+          ) {
+            Text(
+              text = "Свой шрифт",
+              fontSize = 14.sp,
+              fontWeight = FontWeight.SemiBold,
+              color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+              text = if (hasCustomFont) "Загружен: ${customFontName ?: "custom_font.ttf"}" else "Системный шрифт",
+              fontSize = 11.sp,
+              color = textMuted
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              OutlinedButton(
+                onClick = { fontPicker.launch("*/*") },
+                shape = RoundedCornerShape(20.dp),
+                modifier = Modifier
+                  .weight(1f)
+                  .testTag("font_pick")
+              ) {
+                Text(if (hasCustomFont) "Заменить шрифт" else "Загрузить шрифт")
+              }
+              if (hasCustomFont) {
+                TextButton(
+                  onClick = { ThemeManager.clearCustomFont(context) },
+                  modifier = Modifier.testTag("font_clear")
+                ) {
+                  Icon(
+                    imageVector = Icons.Rounded.Delete,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.size(18.dp)
+                  )
+                  Spacer(modifier = Modifier.width(4.dp))
+                  Text("Сбросить", color = MaterialTheme.colorScheme.error)
+                }
+              }
+            }
+            Text(
+              text = "Поддерживаются файлы .ttf и .otf",
+              fontSize = 11.sp,
+              color = textMuted
+            )
+          }
+
+          if (isM3E) {
+            Spacer(modifier = Modifier.height(8.dp))
+            SettingsSwitchRow(
+              title = "Плавающая панель",
+              subtitle = "Как островок в OpenUI, но намного более вытянутая. Доступно только для Material 3 Expressive.",
+              checked = pillNavEnabled,
+              onCheckedChange = { ThemeManager.setPillNavEnabled(context, it) },
+              modifier = Modifier.testTag("settings_pill_nav_switch")
+            )
+          }
+
           Spacer(modifier = Modifier.height(14.dp))
           Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(
@@ -257,6 +373,116 @@ fun SettingsDialog(onDismiss: () -> Unit) {
         }
 
         Spacer(modifier = Modifier.height(10.dp))
+
+        SettingsSection(
+          icon = Icons.Rounded.Wallpaper,
+          title = "Иконка приложения",
+          expanded = iconSectionExpanded,
+          onToggle = { iconSectionExpanded = !iconSectionExpanded },
+          cardBg = cardBg
+        ) {
+          Text(
+            text = "Выберите иконку для главного экрана. Если лаунчер не обновил её сразу — перезапустите лаунчер.",
+            fontSize = 11.sp,
+            lineHeight = 15.sp,
+            color = textMuted
+          )
+          Spacer(modifier = Modifier.height(10.dp))
+          IconManager.variants.chunked(2).forEach { row ->
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+              row.forEach { variant ->
+                val selected = selectedIconId == variant.id
+                Column(
+                  modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(16.dp))
+                    .border(
+                      width = if (selected) 2.dp else 1.dp,
+                      color = if (selected) {
+                        MaterialTheme.colorScheme.primary
+                      } else {
+                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                      },
+                      shape = RoundedCornerShape(16.dp)
+                    )
+                    .clickable {
+                      val ok = IconManager.setIcon(context, variant.id)
+                      selectedIconId = IconManager.currentId(context)
+                      Toast.makeText(
+                        context,
+                        if (ok) {
+                          "Иконка изменена. Если лаунчер не обновил её — перезапустите лаунчер."
+                        } else {
+                          "Не удалось изменить иконку"
+                        },
+                        Toast.LENGTH_SHORT
+                      ).show()
+                    }
+                    .padding(vertical = 10.dp, horizontal = 8.dp)
+                    .testTag("icon_variant_${variant.id}"),
+                  horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                  Image(
+                    painter = painterResource(id = variant.previewRes),
+                    contentDescription = variant.label,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                      .size(64.dp)
+                      .clip(RoundedCornerShape(16.dp))
+                  )
+                  Spacer(modifier = Modifier.height(6.dp))
+                  Text(
+                    text = variant.label,
+                    fontSize = 12.sp,
+                    lineHeight = 15.sp,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2
+                  )
+                }
+              }
+              if (row.size == 1) {
+                Spacer(modifier = Modifier.weight(1f))
+              }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+          }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        SettingsSection(
+          icon = Icons.Rounded.Refresh,
+          title = "Обновления",
+          expanded = updatesExpanded,
+          onToggle = { updatesExpanded = !updatesExpanded },
+          cardBg = cardBg
+        ) {
+          SettingsSwitchRow(
+            title = "Проверять обновления",
+            subtitle = "Приватно: только запрос к публичным GitHub Releases проекта Open-UI-Project/OpenUI-Phone. Без аналитики, серверов и идентификаторов. При выходе новой версии появится предложение скачать APK.",
+            checked = updateCheckEnabled,
+            onCheckedChange = { enabled ->
+              UpdateChecker.setEnabled(context, enabled)
+              if (enabled) {
+                scope.launch { UpdateChecker.checkForUpdate(context) }
+              } else {
+                UpdateChecker.dismiss()
+              }
+            },
+            modifier = Modifier.testTag("settings_update_check_switch")
+          )
+          Spacer(modifier = Modifier.height(6.dp))
+          Text(
+            text = "Текущая версия: v${BuildConfig.VERSION_NAME}",
+            fontSize = 11.sp,
+            color = textMuted
+          )
+        }
 
         Spacer(modifier = Modifier.height(16.dp))
 
@@ -395,6 +621,45 @@ private fun ThemeRow(
       fontSize = 14.sp,
       fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
       color = MaterialTheme.colorScheme.onSurface
+    )
+  }
+}
+
+@Composable
+private fun SettingsSwitchRow(
+  title: String,
+  subtitle: String,
+  checked: Boolean,
+  onCheckedChange: (Boolean) -> Unit,
+  modifier: Modifier = Modifier
+) {
+  Row(
+    modifier = modifier
+      .fillMaxWidth()
+      .clip(RoundedCornerShape(14.dp))
+      .clickable { onCheckedChange(!checked) }
+      .padding(vertical = 4.dp),
+    verticalAlignment = Alignment.CenterVertically
+  ) {
+    Column(modifier = Modifier.weight(1f)) {
+      Text(
+        text = title,
+        fontSize = 14.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.onSurface
+      )
+      Spacer(modifier = Modifier.height(2.dp))
+      Text(
+        text = subtitle,
+        fontSize = 11.sp,
+        lineHeight = 15.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+      )
+    }
+    Spacer(modifier = Modifier.width(10.dp))
+    Switch(
+      checked = checked,
+      onCheckedChange = onCheckedChange
     )
   }
 }

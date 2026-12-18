@@ -10,13 +10,6 @@ class CallActionReceiver : BroadcastReceiver() {
     when (intent.action) {
       ACTION_ANSWER -> {
         InCallManager.answerCall()
-        try {
-          val activityIntent = Intent(context, org.openui.phone.MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
-            action = "ACTION_ANSWER_CALL"
-          }
-          context.startActivity(activityIntent)
-        } catch (_: Exception) {}
       }
       ACTION_REJECT -> {
         CallNotificationManager.cancelIncomingNotification(context)
@@ -25,6 +18,12 @@ class CallActionReceiver : BroadcastReceiver() {
       ACTION_END -> {
         CallNotificationManager.cancelActiveNotification(context)
         InCallManager.endCall()
+      }
+      ACTION_TOGGLE_MUTE -> {
+        InCallManager.toggleMute()
+      }
+      ACTION_TOGGLE_SPEAKER -> {
+        InCallManager.toggleSpeaker()
       }
       ACTION_CALLBACK -> {
         val number = intent.getStringExtra("EXTRA_NUMBER") ?: ""
@@ -40,6 +39,8 @@ class CallActionReceiver : BroadcastReceiver() {
     const val ACTION_ANSWER = "org.openui.phone.ACTION_ANSWER_CALL"
     const val ACTION_REJECT = "org.openui.phone.ACTION_REJECT_CALL"
     const val ACTION_END = "org.openui.phone.ACTION_END_CALL"
+    const val ACTION_TOGGLE_MUTE = "org.openui.phone.ACTION_TOGGLE_MUTE"
+    const val ACTION_TOGGLE_SPEAKER = "org.openui.phone.ACTION_TOGGLE_SPEAKER"
     const val ACTION_CALLBACK = "org.openui.phone.ACTION_CALLBACK_CALL"
   }
 }

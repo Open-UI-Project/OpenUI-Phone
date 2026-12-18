@@ -1,13 +1,15 @@
 package org.openui.phone.service
 
 import android.content.Context
-import android.content.Intent
 import android.graphics.Color
+import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.provider.Settings
+import android.text.TextUtils
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -17,34 +19,38 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import org.openui.phone.R
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * Floating call card ("island") drawn as a system overlay window.
+ * Compact semi-transparent floating call window ("Dynamic Island" style):
+ * - RINGING: avatar/name + round icon-only Decline / Answer buttons.
+ * - ACTIVE: avatar/name/timer + round icon-only Mic / Speaker(route) / End.
  *
- * - RINGING: name/number + answer/decline round buttons.
- * - ACTIVE: name + duration + speaker / mute / end-call round buttons. The card
- *   stays on screen until the user taps it (that opens the full in-call UI) or
- *   the call ends, so the user never has to leave the current app.
- *
- * Requires SYSTEM_ALERT_WINDOW; the caller falls back to a notification when the
- * permission is missing.
+ * Window uses WRAP_CONTENT + FLAG_NOT_TOUCH_MODAL, so it never blocks touches
+ * outside its own small card. Shown only while the full InCallActivity is not
+ * on screen.
  */
 object IncomingCallOverlay {
   private enum class Mode { HIDDEN, RINGING, ACTIVE }
 
   private var windowManager: WindowManager? = null
-  private var container: FrameLayout? = null
+  private var root: FrameLayout? = null
   private var params: WindowManager.LayoutParams? = null
-  private var card: LinearLayout? = null
-  private var avatar: TextView? = null
-  private var title: TextView? = null
-  private var subtitle: TextView? = null
-  private var buttons: LinearLayout? = null
-
   private var mode = Mode.HIDDEN
+  private var lastState: ActiveCallState? = null
+
+  private var titleView: TextView? = null
+  private var subtitleView: TextView? = null
+  private var avatarView: TextView? = null
+
   private var cachedMuted = false
   private var cachedSpeaker = false
+  private var cachedRoute = -1
+  private var cachedName = ""
+  private var cachedNumber = ""
+  private var userMoved = false
+  private var positioned = false
 
   fun canOverlay(context: Context): Boolean = try {
     Settings.canDrawOverlays(context.applicationContext)
@@ -52,37 +58,18 @@ object IncomingCallOverlay {
     false
   }
 
-  fun isVisible(): Boolean = container != null
+  fun isVisible(): Boolean = root != null
+  fun isRinging(): Boolean = mode == Mode.RINGING
 
   fun showRinging(context: Context, state: ActiveCallState): Boolean {
-    if (AppVisibility.isForeground) return false
     if (!canOverlay(context)) return false
     if (!ensureWindow(context)) return false
-
-    val ctx = context.applicationContext
-    val density = ctx.resources.displayMetrics.density
-    fun dp(value: Int): Int = (value * density).roundToInt()
-
-    title?.text = state.name.ifBlank { state.number }
-    subtitle?.text = if (state.name.isNotBlank() && state.name != state.number) state.number else "Входящий вызов"
-    avatar?.text = initials(state.name.ifBlank { state.number })
-
+    lastState = state
     if (mode != Mode.RINGING) {
       mode = Mode.RINGING
-      buttons?.removeAllViews()
-      buttons?.addView(
-        roundButton(ctx, R.drawable.ic_call_decline, "#FF453A", "Отклонить", ::dp) {
-          InCallManager.rejectCall()
-          hide()
-        },
-        LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginEnd = dp(8) }
-      )
-      buttons?.addView(
-        roundButton(ctx, R.drawable.ic_call_answer, "#34C759", "Ответить", ::dp) {
-          InCallManager.answerCall()
-        },
-        LinearLayout.LayoutParams(dp(44), dp(44))
-      )
+      buildRinging(context, state)
+    } else {
+      updateTexts(state)
     }
     return true
   }
@@ -90,86 +77,69 @@ object IncomingCallOverlay {
   fun showActive(context: Context, state: ActiveCallState): Boolean {
     if (!canOverlay(context)) return false
     if (!ensureWindow(context)) return false
-
-    val ctx = context.applicationContext
-    val density = ctx.resources.displayMetrics.density
-    fun dp(value: Int): Int = (value * density).roundToInt()
-
-    title?.text = state.name.ifBlank { state.number }
-    subtitle?.text = durationText(state)
-    avatar?.text = initials(state.name.ifBlank { state.number })
-
-    if (mode != Mode.ACTIVE || cachedMuted != state.isMuted || cachedSpeaker != state.isSpeakerOn) {
-      mode = Mode.ACTIVE
+    lastState = state
+    val needsRebuild = mode != Mode.ACTIVE ||
+      cachedMuted != state.isMuted ||
+      cachedSpeaker != state.isSpeakerOn ||
+      cachedRoute != state.audioRoute ||
+      cachedName != state.name ||
+      cachedNumber != state.number
+    if (needsRebuild) {
       cachedMuted = state.isMuted
       cachedSpeaker = state.isSpeakerOn
-      buttons?.removeAllViews()
-      buttons?.addView(
-        roundButton(
-          ctx,
-          if (state.isSpeakerOn) R.drawable.ic_volume_up else R.drawable.ic_volume_off,
-          if (state.isSpeakerOn) "#2E7D32" else "#26FFFFFF",
-          "Динамик",
-          ::dp
-        ) { InCallManager.toggleSpeaker() },
-        LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginEnd = dp(6) }
-      )
-      buttons?.addView(
-        roundButton(
-          ctx,
-          if (state.isMuted) R.drawable.ic_mic_off else R.drawable.ic_mic,
-          if (state.isMuted) "#8E2A2A" else "#26FFFFFF",
-          "Микрофон",
-          ::dp
-        ) { InCallManager.toggleMute() },
-        LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginEnd = dp(6) }
-      )
-      buttons?.addView(
-        roundButton(ctx, R.drawable.ic_call_decline, "#FF453A", "Завершить", ::dp) {
-          InCallManager.endCall()
-          hide()
-        },
-        LinearLayout.LayoutParams(dp(42), dp(42))
-      )
+      cachedRoute = state.audioRoute
+      cachedName = state.name
+      cachedNumber = state.number
+      mode = Mode.ACTIVE
+      buildActive(context, state)
+    } else {
+      updateTexts(state)
     }
     return true
   }
 
-  /** Lightweight refresh (duration ticking, mute/speaker changes). */
   fun update(state: ActiveCallState) {
-    if (container == null) return
-    if (mode != Mode.ACTIVE && mode != Mode.RINGING) return
-    title?.text = state.name.ifBlank { state.number }
-    subtitle?.text = if (mode == Mode.RINGING) {
-      if (state.name.isNotBlank() && state.name != state.number) state.number else "Входящий вызов"
-    } else {
-      durationText(state)
-    }
-    if (mode == Mode.ACTIVE && (cachedMuted != state.isMuted || cachedSpeaker != state.isSpeakerOn)) {
-      // re-render buttons in place
-      val ctx = container?.context ?: return
-      showActive(ctx, state)
-    }
+    if (root == null) return
+    lastState = state
+    try {
+      when (mode) {
+        Mode.RINGING -> updateTexts(state)
+        Mode.ACTIVE -> {
+          updateTexts(state)
+          if (cachedMuted != state.isMuted || cachedSpeaker != state.isSpeakerOn ||
+            cachedRoute != state.audioRoute
+          ) {
+            val ctx = root?.context ?: return
+            cachedMuted = state.isMuted
+            cachedSpeaker = state.isSpeakerOn
+            cachedRoute = state.audioRoute
+            buildActive(ctx, state)
+          }
+        }
+        Mode.HIDDEN -> {}
+      }
+    } catch (_: Throwable) {}
   }
 
   fun hide() {
-    val view = container ?: return
+    val view = root ?: return
     val wm = windowManager
-    container = null
+    root = null
     windowManager = null
     params = null
-    card = null
-    avatar = null
-    title = null
-    subtitle = null
-    buttons = null
+    titleView = null
+    subtitleView = null
+    avatarView = null
     mode = Mode.HIDDEN
+    lastState = null
+    positioned = false
+    userMoved = false
     try {
       view.animate().cancel()
       view.animate()
         .translationY(-view.height.toFloat() - 40f)
         .alpha(0f)
-        .setDuration(180)
+        .setDuration(160)
         .withEndAction {
           try {
             wm?.removeView(view)
@@ -183,119 +153,322 @@ object IncomingCallOverlay {
     }
   }
 
+  private fun buildRinging(context: Context, state: ActiveCallState) {
+    val ctx = context.applicationContext
+    val density = ctx.resources.displayMetrics.density
+    fun dp(v: Int): Int = (v * density).roundToInt()
+
+    val card = buildCard(ctx, ::dp)
+    val header = LinearLayout(ctx).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER_VERTICAL
+    }
+    val avatar = TextView(ctx).apply {
+      setTextColor(Color.WHITE)
+      textSize = 15f
+      setTypeface(typeface, Typeface.BOLD)
+      gravity = Gravity.CENTER
+      background = GradientDrawable().apply {
+        shape = GradientDrawable.OVAL
+        setColor(Color.parseColor("#33FFFFFF"))
+      }
+    }
+    header.addView(avatar, LinearLayout.LayoutParams(dp(40), dp(40)))
+    val texts = LinearLayout(ctx).apply {
+      orientation = LinearLayout.VERTICAL
+      setPadding(dp(9), 0, dp(8), 0)
+    }
+    val title = TextView(ctx).apply {
+      setTextColor(Color.WHITE)
+      textSize = 14f
+      setTypeface(typeface, Typeface.BOLD)
+      maxLines = 1
+      ellipsize = TextUtils.TruncateAt.END
+      maxWidth = dp(125)
+    }
+    val subtitle = TextView(ctx).apply {
+      setTextColor(Color.parseColor("#B3FFFFFF"))
+      textSize = 11f
+      maxLines = 1
+      ellipsize = TextUtils.TruncateAt.END
+      maxWidth = dp(125)
+    }
+    texts.addView(title)
+    texts.addView(subtitle)
+    header.addView(texts, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    card.addView(header, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+    val buttons = LinearLayout(ctx).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER_VERTICAL
+    }
+    buttons.addView(
+      roundButton(ctx, R.drawable.ic_call_decline, "#FF453A", "Отклонить", ::dp) {
+        InCallManager.rejectCall()
+        hide()
+      },
+      LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(6) }
+    )
+    buttons.addView(
+      roundButton(ctx, R.drawable.ic_call_answer, "#34C759", "Ответить", ::dp) {
+        InCallManager.answerCall()
+      },
+      LinearLayout.LayoutParams(dp(40), dp(40))
+    )
+    card.addView(buttons, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+    attachDrag(header) { InCallManager.openCallUi(ctx, force = true) }
+
+    root?.removeAllViews()
+    root?.addView(card, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    titleView = title
+    subtitleView = subtitle
+    avatarView = avatar
+    updateTexts(state)
+    afterLayout()
+  }
+
+  private fun buildActive(context: Context, state: ActiveCallState) {
+    val ctx = context.applicationContext
+    val density = ctx.resources.displayMetrics.density
+    fun dp(v: Int): Int = (v * density).roundToInt()
+
+    val card = buildCard(ctx, ::dp)
+    val header = LinearLayout(ctx).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER_VERTICAL
+    }
+    val avatar = TextView(ctx).apply {
+      setTextColor(Color.WHITE)
+      textSize = 13f
+      setTypeface(typeface, Typeface.BOLD)
+      gravity = Gravity.CENTER
+      background = GradientDrawable().apply {
+        shape = GradientDrawable.OVAL
+        setColor(Color.parseColor("#33FFFFFF"))
+      }
+    }
+    header.addView(avatar, LinearLayout.LayoutParams(dp(36), dp(36)))
+    val texts = LinearLayout(ctx).apply {
+      orientation = LinearLayout.VERTICAL
+      setPadding(dp(8), 0, dp(6), 0)
+    }
+    val title = TextView(ctx).apply {
+      setTextColor(Color.WHITE)
+      textSize = 13f
+      setTypeface(typeface, Typeface.BOLD)
+      maxLines = 1
+      ellipsize = TextUtils.TruncateAt.END
+      maxWidth = dp(115)
+    }
+    val subtitle = TextView(ctx).apply {
+      setTextColor(Color.parseColor("#B3FFFFFF"))
+      textSize = 10f
+      maxLines = 1
+      ellipsize = TextUtils.TruncateAt.END
+      maxWidth = dp(115)
+    }
+    texts.addView(title)
+    texts.addView(subtitle)
+    header.addView(texts, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    card.addView(header, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+    val buttons = LinearLayout(ctx).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER_VERTICAL
+    }
+    val audioIcon = when {
+      state.isBluetoothConnected -> R.drawable.ic_bluetooth
+      state.isWiredHeadsetConnected -> R.drawable.ic_headset
+      state.isSpeakerOn -> R.drawable.ic_volume_up
+      else -> R.drawable.ic_volume_off
+    }
+    val audioActive = state.isSpeakerOn || state.isBluetoothConnected || state.isWiredHeadsetConnected
+    buttons.addView(
+      roundButton(ctx, audioIcon, if (audioActive) "#2E7D32" else "#26FFFFFF", "Динамик", ::dp) {
+        val s = InCallManager.activeCall.value ?: return@roundButton
+        val hasHeadphones = s.isBluetoothConnected || s.isWiredHeadsetConnected ||
+          s.isBluetoothAvailable || s.isWiredHeadsetAvailable
+        if (hasHeadphones) InCallManager.cycleAudioRoute() else InCallManager.toggleSpeaker()
+      },
+      LinearLayout.LayoutParams(dp(38), dp(38)).apply { marginEnd = dp(5) }
+    )
+    buttons.addView(
+      roundButton(
+        ctx,
+        if (state.isMuted) R.drawable.ic_mic_off else R.drawable.ic_mic,
+        if (state.isMuted) "#8E2A2A" else "#26FFFFFF",
+        "Микрофон",
+        ::dp
+      ) { InCallManager.toggleMute() },
+      LinearLayout.LayoutParams(dp(38), dp(38)).apply { marginEnd = dp(5) }
+    )
+    buttons.addView(
+      roundButton(ctx, R.drawable.ic_call_decline, "#FF453A", "Завершить", ::dp) {
+        InCallManager.endCall()
+        hide()
+      },
+      LinearLayout.LayoutParams(dp(38), dp(38))
+    )
+    card.addView(buttons, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+    attachDrag(header) { InCallManager.openCallUi(ctx, force = true) }
+
+    root?.removeAllViews()
+    root?.addView(card, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    titleView = title
+    subtitleView = subtitle
+    avatarView = avatar
+    updateTexts(state)
+    afterLayout()
+  }
+
+  private fun buildCard(ctx: Context, dp: (Int) -> Int): LinearLayout {
+    return LinearLayout(ctx).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER_VERTICAL
+      setPadding(dp(8), dp(6), dp(7), dp(6))
+      background = GradientDrawable().apply {
+        cornerRadius = dp(26).toFloat()
+        setColor(Color.parseColor("#D91E1E2C"))
+        setStroke(dp(1), Color.parseColor("#33FFFFFF"))
+      }
+      elevation = dp(14).toFloat()
+    }
+  }
+
+  private fun updateTexts(state: ActiveCallState) {
+    val displayName = state.name.ifBlank { state.number }
+    avatarView?.text = initials(displayName)
+    titleView?.text = displayName
+    subtitleView?.text = when (mode) {
+      Mode.RINGING -> if (state.name.isNotBlank() && state.name != state.number) state.number else "Входящий вызов"
+      Mode.ACTIVE -> "${durationText(state)} • ${state.audioRouteName}"
+      Mode.HIDDEN -> ""
+    }
+  }
+
   private fun ensureWindow(context: Context): Boolean {
-    if (container != null) return true
+    if (root != null) return true
     return try {
       val ctx = context.applicationContext
       val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return false
       val density = ctx.resources.displayMetrics.density
-      fun dp(value: Int): Int = (value * density).roundToInt()
+      fun dp(v: Int): Int = (v * density).roundToInt()
 
-      val card = LinearLayout(ctx).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
-        setPadding(dp(12), dp(9), dp(10), dp(9))
-        background = GradientDrawable().apply {
-          cornerRadius = dp(26).toFloat()
-          setColor(Color.parseColor("#F21E1E2C"))
-          setStroke(dp(1), Color.parseColor("#26FFFFFF"))
-        }
-        elevation = dp(14).toFloat()
-        setOnClickListener { openDialer(ctx) }
+      val container = FrameLayout(ctx).apply {
+        setPadding(dp(4), dp(4), dp(4), dp(4))
       }
-
-      val avatar = TextView(ctx).apply {
-        setTextColor(Color.WHITE)
-        textSize = 16f
-        setTypeface(typeface, Typeface.BOLD)
-        gravity = Gravity.CENTER
-        background = GradientDrawable().apply {
-          shape = GradientDrawable.OVAL
-          setColor(Color.parseColor("#33FFFFFF"))
-        }
-      }
-      card.addView(avatar, LinearLayout.LayoutParams(dp(46), dp(46)))
-
-      val texts = LinearLayout(ctx).apply {
-        orientation = LinearLayout.VERTICAL
-        setPadding(dp(12), 0, dp(8), 0)
-      }
-      val title = TextView(ctx).apply {
-        setTextColor(Color.WHITE)
-        textSize = 15f
-        setTypeface(typeface, Typeface.BOLD)
-        maxLines = 1
-        ellipsize = android.text.TextUtils.TruncateAt.END
-      }
-      val subtitle = TextView(ctx).apply {
-        setTextColor(Color.parseColor("#B3FFFFFF"))
-        textSize = 12f
-        maxLines = 1
-        ellipsize = android.text.TextUtils.TruncateAt.END
-      }
-      texts.addView(title)
-      texts.addView(subtitle)
-      card.addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-
-      val buttons = LinearLayout(ctx).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
-      }
-      card.addView(buttons, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-
-      val root = FrameLayout(ctx).apply {
-        setPadding(dp(10), 0, dp(10), 0)
-        addView(
-          card,
-          FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT
-          )
-        )
-      }
-
       val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
         WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
       } else {
         @Suppress("DEPRECATION")
         WindowManager.LayoutParams.TYPE_PHONE
       }
-
       val lp = WindowManager.LayoutParams(
-        WindowManager.LayoutParams.MATCH_PARENT,
+        WindowManager.LayoutParams.WRAP_CONTENT,
         WindowManager.LayoutParams.WRAP_CONTENT,
         type,
-        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-        android.graphics.PixelFormat.TRANSLUCENT
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+          WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+          WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+        PixelFormat.TRANSLUCENT
       ).apply {
-        gravity = Gravity.TOP
+        gravity = Gravity.TOP or Gravity.START
         y = statusBarHeight(ctx) + dp(6)
       }
-
       windowManager = wm
-      this.container = root
-      this.card = card
-      this.avatar = avatar
-      this.title = title
-      this.subtitle = subtitle
-      this.buttons = buttons
-      this.params = lp
-
-      wm.addView(root, lp)
-
-      root.translationY = -dp(140).toFloat()
-      root.alpha = 0f
-      root.animate()
+      root = container
+      params = lp
+      positioned = false
+      userMoved = false
+      wm.addView(container, lp)
+      container.alpha = 0f
+      container.translationY = -dp(46).toFloat()
+      container.animate()
         .translationY(0f)
         .alpha(1f)
-        .setDuration(260)
-        .setInterpolator(android.view.animation.OvershootInterpolator(0.9f))
+        .setDuration(220)
         .start()
-
       true
     } catch (_: Exception) {
       hide()
       false
+    }
+  }
+
+  private fun afterLayout() {
+    val r = root ?: return
+    r.post {
+      val rr = root ?: return@post
+      val ww = windowManager ?: return@post
+      val pp = params ?: return@post
+      val metrics = rr.resources.displayMetrics
+      val maxX = (metrics.widthPixels - rr.width).coerceAtLeast(0)
+      val maxY = (metrics.heightPixels - rr.height).coerceAtLeast(0)
+      if (!positioned || !userMoved) {
+        pp.x = maxX / 2
+        positioned = true
+      } else {
+        pp.x = pp.x.coerceIn(0, maxX)
+        pp.y = pp.y.coerceIn(0, maxY)
+      }
+      try {
+        ww.updateViewLayout(rr, pp)
+      } catch (_: Exception) {}
+    }
+  }
+
+  private var dragDownX = 0f
+  private var dragDownY = 0f
+  private var dragStartX = 0
+  private var dragStartY = 0
+  private var dragMoved = false
+
+  private fun attachDrag(view: View, onClick: (() -> Unit)?) {
+    val density = view.resources.displayMetrics.density
+    val touchSlop = (8 * density).toFloat()
+    view.setOnTouchListener { v, event ->
+      val ww = windowManager ?: return@setOnTouchListener false
+      val pp = params ?: return@setOnTouchListener false
+      val rr = root ?: return@setOnTouchListener false
+      when (event.actionMasked) {
+        MotionEvent.ACTION_DOWN -> {
+          dragDownX = event.rawX
+          dragDownY = event.rawY
+          dragStartX = pp.x
+          dragStartY = pp.y
+          dragMoved = false
+          true
+        }
+        MotionEvent.ACTION_MOVE -> {
+          val dx = event.rawX - dragDownX
+          val dy = event.rawY - dragDownY
+          if (!dragMoved && (abs(dx) > touchSlop || abs(dy) > touchSlop)) {
+            dragMoved = true
+            userMoved = true
+          }
+          if (dragMoved) {
+            val metrics = rr.resources.displayMetrics
+            val maxX = (metrics.widthPixels - rr.width).coerceAtLeast(0)
+            val maxY = (metrics.heightPixels - rr.height).coerceAtLeast(0)
+            pp.x = (dragStartX + dx).toInt().coerceIn(0, maxX)
+            pp.y = (dragStartY + dy).toInt().coerceIn(0, maxY)
+            try {
+              ww.updateViewLayout(rr, pp)
+            } catch (_: Exception) {}
+          }
+          true
+        }
+        MotionEvent.ACTION_UP -> {
+          if (!dragMoved && onClick != null) {
+            v.post { onClick() }
+          }
+          true
+        }
+        MotionEvent.ACTION_CANCEL -> true
+        else -> false
+      }
     }
   }
 
@@ -314,7 +487,7 @@ object IncomingCallOverlay {
         shape = GradientDrawable.OVAL
         setColor(Color.parseColor(color))
       }
-      setPadding(dp(11), dp(11), dp(11), dp(11))
+      setPadding(dp(8), dp(8), dp(8), dp(8))
       contentDescription = description
       setOnClickListener { onClick() }
     }
@@ -330,17 +503,6 @@ object IncomingCallOverlay {
     val parts = value.trim().split(" ").filter { it.isNotBlank() }
     val result = parts.take(2).mapNotNull { it.firstOrNull()?.uppercaseChar() }.joinToString("")
     return result.ifBlank { "#" }
-  }
-
-  private fun openDialer(context: Context) {
-    hide()
-    try {
-      val intent = Intent(context, org.openui.phone.MainActivity::class.java).apply {
-        action = "ACTION_INCOMING_CALL"
-        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
-      }
-      context.startActivity(intent)
-    } catch (_: Exception) {}
   }
 
   private fun statusBarHeight(context: Context): Int {

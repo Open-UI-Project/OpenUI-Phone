@@ -19,13 +19,18 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import org.openui.phone.service.InCallManager
+import org.openui.phone.ui.components.UpdateAvailableDialog
 import org.openui.phone.ui.screen.DialerScreen
 import org.openui.phone.ui.theme.MyApplicationTheme
+import org.openui.phone.util.IconManager
+import org.openui.phone.util.UpdateChecker
 import org.openui.phone.viewmodel.DialerViewModel
 
 class MainActivity : ComponentActivity() {
@@ -75,11 +80,22 @@ class MainActivity : ComponentActivity() {
     org.openui.phone.service.CallNotificationManager.setupNotificationChannels(this)
     org.openui.phone.ui.theme.ThemeManager.init(this)
     org.openui.phone.util.ContactsStorageStore.init(this)
+    UpdateChecker.init(this)
+    IconManager.applySaved(this)
     handleAnswerIntent(intent)
     handleDialOrCallIntent(intent)
 
+    // Privacy-friendly update check: only a plain request to public GitHub
+    // Releases, no analytics and no identifiers. Can be disabled in Settings.
+    lifecycleScope.launch {
+      if (UpdateChecker.enabled.value) {
+        UpdateChecker.checkForUpdate(this@MainActivity)
+      }
+    }
+
     setContent {
       MyApplicationTheme {
+        val updateInfo by UpdateChecker.updateInfo.collectAsState()
         LaunchedEffect(Unit) {
           if (!hasRequiredPermissions()) {
             requestRequiredPermissions()
@@ -99,6 +115,13 @@ class MainActivity : ComponentActivity() {
               requestDefaultDialerRole(forcePrompt = true, notifyIfAlreadyDefault = true)
               checkOverlayPermission(forcePrompt = true)
             }
+          )
+        }
+
+        updateInfo?.let { info ->
+          UpdateAvailableDialog(
+            info = info,
+            onDismiss = { UpdateChecker.dismiss() }
           )
         }
       }
@@ -202,58 +225,23 @@ class MainActivity : ComponentActivity() {
   override fun onPause() {
     super.onPause()
     org.openui.phone.service.AppVisibility.isForeground = false
-    // Keep call controls available while the user is in other apps: the island
-    // becomes a compact in-call card (speaker / mute / end).
     val state = org.openui.phone.service.InCallManager.activeCall.value
-    val ongoing = state != null && (
-      state.state == android.telecom.Call.STATE_ACTIVE ||
+    if (state != null) {
+      val ongoing = state.state == android.telecom.Call.STATE_ACTIVE ||
         state.state == android.telecom.Call.STATE_DIALING ||
         state.state == android.telecom.Call.STATE_CONNECTING
-      )
-    if (ongoing && state != null) {
-      org.openui.phone.service.IncomingCallOverlay.showActive(this, state)
+      if (ongoing && !org.openui.phone.service.InCallManager.isCallUiVisible()) {
+        org.openui.phone.service.IncomingCallOverlay.showActive(this, state)
+      }
     }
   }
 
   private fun hasRequiredPermissions(): Boolean {
-    val permissions = mutableListOf(
-      Manifest.permission.READ_CALL_LOG,
-      Manifest.permission.WRITE_CALL_LOG,
-      Manifest.permission.READ_CONTACTS,
-      Manifest.permission.CALL_PHONE,
-      Manifest.permission.READ_PHONE_STATE
-    )
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-      permissions.add(Manifest.permission.POST_NOTIFICATIONS)
-    }
-    return permissions.all { ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED }
+    return org.openui.phone.util.AppPermissions.hasAll(this)
   }
 
   private fun requestRequiredPermissions() {
-    val permissionsNeeded = mutableListOf<String>()
-    if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CALL_LOG) != PackageManager.PERMISSION_GRANTED) {
-      permissionsNeeded.add(Manifest.permission.READ_CALL_LOG)
-    }
-    if (ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_CALL_LOG) != PackageManager.PERMISSION_GRANTED) {
-      permissionsNeeded.add(Manifest.permission.WRITE_CALL_LOG)
-    }
-    if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
-      permissionsNeeded.add(Manifest.permission.READ_CONTACTS)
-    }
-    if (ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
-      permissionsNeeded.add(Manifest.permission.WRITE_CONTACTS)
-    }
-    if (ContextCompat.checkSelfPermission(this, Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) {
-      permissionsNeeded.add(Manifest.permission.CALL_PHONE)
-    }
-    if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_PHONE_STATE) != PackageManager.PERMISSION_GRANTED) {
-      permissionsNeeded.add(Manifest.permission.READ_PHONE_STATE)
-    }
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-      ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-      permissionsNeeded.add(Manifest.permission.POST_NOTIFICATIONS)
-    }
-
+    val permissionsNeeded = org.openui.phone.util.AppPermissions.missing(this)
     if (permissionsNeeded.isNotEmpty()) {
       requestPermissionsLauncher.launch(permissionsNeeded.toTypedArray())
     } else {

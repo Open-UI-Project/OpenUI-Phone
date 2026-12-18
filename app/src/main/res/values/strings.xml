@@ -61,7 +61,7 @@
     <string name="no_tracking">No tracking</string>
     <string name="community">Community</string>
     <string name="github_project">Project GitHub</string>
-    <string name="version_badge">v2.0.3 • Open Source</string>
+    <string name="version_badge">v3.0.0 • Open Source</string>
 
     <!-- Toasts & System -->
     <string name="app_already_default">App is already the default dialer</string>
@@ -86,6 +86,7 @@
     <string name="audio_source">Audio source</string>
     <string name="earpiece">Earpiece</string>
     <string name="speakerphone">Speakerphone</string>
+    <string name="wired_headset">Wired headset</string>
     <string name="hide">Hide</string>
     <string name="private_call">Private call</string>
 </resources>

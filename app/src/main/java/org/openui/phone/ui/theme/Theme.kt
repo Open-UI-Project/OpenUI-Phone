@@ -9,6 +9,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -25,6 +26,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.ExperimentalTextApi
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import org.openui.phone.util.AppBackgroundStore
 import org.openui.phone.util.AppBackgroundType
 import java.io.File
@@ -142,23 +147,49 @@ private val M3ExpressiveFallbackLight = lightColorScheme(
 
 private fun monetSupported(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
-// Material 3 Expressive -> system Monet palette, so the UI follows the wallpaper.
+/** System Monet palette (Android 12+), with a safe fallback. */
 @Composable
-private fun expressiveColorScheme(darkTheme: Boolean): ColorScheme {
-  if (monetSupported()) {
-    val context = LocalContext.current
-    val monet = try {
-      if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-    } catch (_: Throwable) {
-      null
-    }
-    if (monet != null) return monet
+private fun dynamicColorScheme(darkTheme: Boolean): ColorScheme? {
+  if (!monetSupported()) return null
+  val context = LocalContext.current
+  return try {
+    if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+  } catch (_: Throwable) {
+    null
+  }
+}
+
+// Material 3 Expressive fallback palette (used when Monet is disabled or
+// unavailable). The seed is a fresh green/teal tone — never the fixed purple
+// Material baseline — so the Expressive theme still adapts instead of
+// collapsing into one violet look.
+@Composable
+private fun expressiveColorScheme(darkTheme: Boolean, monetEnabled: Boolean): ColorScheme {
+  if (monetEnabled) {
+    dynamicColorScheme(darkTheme)?.let { return it }
   }
   return if (darkTheme) M3ExpressiveFallbackDark else M3ExpressiveFallbackLight
 }
 
 /** True when the user set a custom picture/GIF as the app background. */
 val LocalAppWallpaperActive = staticCompositionLocalOf { false }
+
+@OptIn(ExperimentalTextApi::class)
+@Composable
+private fun rememberCustomFontFamily(): FontFamily? {
+  val context = LocalContext.current
+  val fontVersion by ThemeManager.fontVersion.collectAsState()
+  val file = remember(fontVersion) { ThemeManager.customFontFile(context) }
+  return remember(file?.absolutePath) {
+    file?.let { f ->
+      try {
+        FontFamily(Font(file = f, weight = FontWeight.Normal))
+      } catch (_: Throwable) {
+        null
+      }
+    }
+  }
+}
 
 @Composable
 private fun AppWallpaper(file: File, type: AppBackgroundType) {
@@ -209,6 +240,8 @@ fun MyApplicationTheme(
   content: @Composable () -> Unit,
 ) {
   val themeMode by ThemeManager.themeMode.collectAsState()
+  val monetOpenUi by ThemeManager.monetOpenUi.collectAsState()
+  val monetM3E by ThemeManager.monetM3E.collectAsState()
   val context = LocalContext.current
   val backgroundVersion by AppBackgroundStore.version.collectAsState()
   val backgroundFile = remember(backgroundVersion) { AppBackgroundStore.file(context) }
@@ -217,16 +250,24 @@ fun MyApplicationTheme(
   }
   val wallpaperActive = backgroundFile != null
 
-  val colorScheme = when (themeMode) {
-    AppThemeMode.MATERIAL_3_EXPRESSIVE -> expressiveColorScheme(darkTheme)
-    AppThemeMode.OPEN_UI -> {
-      if (darkTheme) DarkColorScheme else LightColorScheme
-    }
+  val monetEnabled = if (themeMode == AppThemeMode.MATERIAL_3_EXPRESSIVE) monetM3E else monetOpenUi
+  val monetScheme = if (monetEnabled) dynamicColorScheme(darkTheme) else null
+  val colorScheme = when {
+    monetScheme != null -> monetScheme
+    themeMode == AppThemeMode.MATERIAL_3_EXPRESSIVE -> expressiveColorScheme(darkTheme, monetEnabled = false)
+    else -> if (darkTheme) DarkColorScheme else LightColorScheme
   }
+
+  val customFontFamily = rememberCustomFontFamily()
+  val typography = remember(customFontFamily) { appTypography(customFontFamily) }
+  val baseTextStyle = LocalTextStyle.current
 
   CompositionLocalProvider(
     LocalAppThemeMode provides themeMode,
-    LocalAppWallpaperActive provides wallpaperActive
+    LocalAppWallpaperActive provides wallpaperActive,
+    LocalTextStyle provides baseTextStyle.copy(
+      fontFamily = customFontFamily ?: FontFamily.Default
+    )
   ) {
     Box(
       modifier = Modifier
@@ -236,7 +277,7 @@ fun MyApplicationTheme(
       if (backgroundFile != null) {
         AppWallpaper(backgroundFile, backgroundType)
       }
-      MaterialTheme(colorScheme = colorScheme, typography = Typography, content = content)
+      MaterialTheme(colorScheme = colorScheme, typography = typography, content = content)
     }
   }
 }

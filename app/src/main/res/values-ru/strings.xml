@@ -61,7 +61,7 @@
     <string name="no_tracking">Без слежки</string>
     <string name="community">Сообщество</string>
     <string name="github_project">GitHub проекта</string>
-    <string name="version_badge">v2.0.3 • Open Source</string>
+    <string name="version_badge">v3.0.0 • Open Source</string>
 
     <!-- Toasts & System -->
     <string name="app_already_default">Приложение уже выбрано по умолчанию</string>
@@ -86,6 +86,7 @@
     <string name="audio_source">Источник звука</string>
     <string name="earpiece">Разговорный динамик</string>
     <string name="speakerphone">Динамик (Громкая связь)</string>
+    <string name="wired_headset">Проводная гарнитура</string>
     <string name="hide">Скрыть</string>
     <string name="private_call">Приватный вызов</string>
 </resources>

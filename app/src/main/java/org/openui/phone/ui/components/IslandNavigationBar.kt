@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
@@ -41,6 +42,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -52,6 +54,7 @@ import androidx.compose.ui.unit.sp
 import org.openui.phone.model.DialerTab
 import org.openui.phone.ui.theme.AppThemeMode
 import org.openui.phone.ui.theme.LocalAppThemeMode
+import org.openui.phone.ui.theme.ThemeManager
 
 @Composable
 fun IslandNavigationBar(
@@ -60,18 +63,109 @@ fun IslandNavigationBar(
   modifier: Modifier = Modifier
 ) {
   val themeMode = LocalAppThemeMode.current
+  val pillNavEnabled by ThemeManager.pillNavEnabled.collectAsState()
   if (themeMode == AppThemeMode.MATERIAL_3_EXPRESSIVE) {
-    M3ExpressiveNavigationBar(
-      selectedTab = selectedTab,
-      onTabSelected = onTabSelected,
-      modifier = modifier
-    )
+    if (pillNavEnabled) {
+      M3ExpressiveFloatingPillBar(
+        selectedTab = selectedTab,
+        onTabSelected = onTabSelected,
+        modifier = modifier
+      )
+    } else {
+      M3ExpressiveNavigationBar(
+        selectedTab = selectedTab,
+        onTabSelected = onTabSelected,
+        modifier = modifier
+      )
+    }
   } else {
     OpenUiIslandNavigationBar(
       selectedTab = selectedTab,
       onTabSelected = onTabSelected,
       modifier = modifier
     )
+  }
+}
+
+/**
+ * Optional M3 Expressive "floating panel" — like the OpenUI island, but much
+ * more elongated (fills the width) and using Material You colors.
+ */
+@Composable
+private fun M3ExpressiveFloatingPillBar(
+  selectedTab: DialerTab,
+  onTabSelected: (DialerTab) -> Unit,
+  modifier: Modifier = Modifier
+) {
+  val view = androidx.compose.ui.platform.LocalView.current
+  val tabs = listOf(DialerTab.DIALPAD, DialerTab.RECENTS, DialerTab.CONTACTS)
+  val shape = RoundedCornerShape(36.dp)
+
+  Box(
+    modifier = modifier
+      .windowInsetsPadding(WindowInsets.navigationBars)
+      .padding(bottom = 12.dp)
+      .fillMaxWidth(),
+    contentAlignment = Alignment.Center
+  ) {
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = 10.dp)
+        .shadow(elevation = 10.dp, shape = shape, clip = false)
+        .height(66.dp)
+        .clip(shape)
+        .background(color = MaterialTheme.colorScheme.surfaceContainerHigh)
+        .padding(horizontal = 8.dp, vertical = 6.dp),
+      horizontalArrangement = Arrangement.spacedBy(6.dp),
+      verticalAlignment = Alignment.CenterVertically
+    ) {
+      tabs.forEach { tab ->
+        val isSelected = selectedTab == tab
+        val icon = when (tab) {
+          DialerTab.DIALPAD -> Icons.Rounded.Dialpad
+          DialerTab.RECENTS -> Icons.Rounded.Call
+          DialerTab.CONTACTS -> Icons.Rounded.Person
+        }
+        val title = stringResource(id = tab.titleRes)
+        val contentColor = if (isSelected) {
+          MaterialTheme.colorScheme.onSecondaryContainer
+        } else {
+          MaterialTheme.colorScheme.onSurfaceVariant
+        }
+
+        Row(
+          modifier = Modifier
+            .weight(1f)
+            .height(54.dp)
+            .clip(RoundedCornerShape(27.dp))
+            .background(
+              if (isSelected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent
+            )
+            .clickable {
+              view.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+              onTabSelected(tab)
+            }
+            .testTag("m3e_pill_tab_$title"),
+          horizontalArrangement = Arrangement.Center,
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          Icon(
+            imageVector = icon,
+            contentDescription = title,
+            tint = contentColor,
+            modifier = Modifier.size(22.dp)
+          )
+          Spacer(modifier = Modifier.size(6.dp))
+          Text(
+            text = title,
+            color = contentColor,
+            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+            fontSize = 12.sp
+          )
+        }
+      }
+    }
   }
 }
 

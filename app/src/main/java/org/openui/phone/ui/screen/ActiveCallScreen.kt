@@ -37,11 +37,13 @@ import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CallEnd
 import androidx.compose.material.icons.rounded.Dialpad
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Headset
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.VolumeUp
@@ -49,6 +51,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -88,10 +91,15 @@ import java.util.Locale
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ActiveCallScreen(
+  onMinimize: () -> Unit = {},
   modifier: Modifier = Modifier
 ) {
   val activeCall by InCallManager.activeCall.collectAsState()
   val context = LocalContext.current
+
+  LaunchedEffect(activeCall == null) {
+    if (activeCall == null) onMinimize()
+  }
 
   if (activeCall == null) return
 
@@ -102,6 +110,7 @@ fun ActiveCallScreen(
   var showAudioRoutePicker by remember { mutableStateOf(false) }
 
   BackHandler(enabled = true) {
+    onMinimize()
   }
 
   val photoBitmap = remember(call.photoUri) {
@@ -168,6 +177,22 @@ fun ActiveCallScreen(
               )
             )
           )
+      )
+    }
+
+    IconButton(
+      onClick = onMinimize,
+      modifier = Modifier
+        .align(Alignment.TopStart)
+        .statusBarsPadding()
+        .padding(start = 8.dp, top = 8.dp)
+        .testTag("minimize_call_button")
+    ) {
+      Icon(
+        imageVector = Icons.Rounded.KeyboardArrowDown,
+        contentDescription = stringResource(R.string.hide),
+        tint = Color.White,
+        modifier = Modifier.size(30.dp)
       )
     }
 
@@ -309,7 +334,7 @@ fun ActiveCallScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier
-              .clickable { InCallManager.answerCall() }
+              .clickable { InCallManager.answerCall(openUi = false) }
               .testTag("answer_incoming_call_button")
           ) {
             Box(
@@ -362,13 +387,15 @@ fun ActiveCallScreen(
               onClick = { InCallManager.toggleMute() }
             )
 
+            val headsetButtonIcon = when {
+              call.isBluetoothConnected || call.isBluetoothAvailable -> Icons.Rounded.Bluetooth
+              else -> Icons.Rounded.Headset
+            }
+            val headsetButtonLabel = if (java.util.Locale.getDefault().language == "ru") "Звук" else "Audio"
             CallGridButton(
-              icon = if (call.isBluetoothConnected) Icons.Rounded.Bluetooth else Icons.Rounded.Headset,
-              label = if (call.isBluetoothConnected) {
-                val devName = call.bluetoothDeviceName ?: stringResource(R.string.bluetooth)
-                if (devName.length > 12) devName.take(10) + "..." else "$devName >"
-              } else stringResource(R.string.speaker) + " >",
-              isActive = call.isBluetoothConnected,
+              icon = headsetButtonIcon,
+              label = headsetButtonLabel,
+              isActive = call.isBluetoothConnected || call.isWiredHeadsetConnected,
               activeBgColor = Color(0xFF1B8A44),
               activeIconColor = Color.White,
               onClick = { showAudioRoutePicker = true }
@@ -379,13 +406,39 @@ fun ActiveCallScreen(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceEvenly
           ) {
+            val headphonesAvailable = call.isBluetoothConnected || call.isBluetoothAvailable ||
+              call.isWiredHeadsetConnected || call.isWiredHeadsetAvailable
+            val audioIcon = when {
+              call.isBluetoothConnected -> Icons.Rounded.Bluetooth
+              call.isWiredHeadsetConnected -> Icons.Rounded.Headset
+              call.isSpeakerOn -> Icons.Rounded.VolumeUp
+              headphonesAvailable -> Icons.Rounded.Headset
+              else -> Icons.Rounded.VolumeOff
+            }
+            val audioLabel = when {
+              call.isBluetoothConnected -> {
+                val devName = call.bluetoothDeviceName ?: stringResource(R.string.bluetooth)
+                if (devName.length > 12) devName.take(10) + "..." else devName
+              }
+              call.isWiredHeadsetConnected -> stringResource(R.string.wired_headset)
+              call.isSpeakerOn -> stringResource(R.string.speaker)
+              headphonesAvailable -> if (java.util.Locale.getDefault().language == "ru") "Наушники" else "Headset"
+              else -> stringResource(R.string.speaker)
+            }
+            val audioActive = call.isSpeakerOn || call.isBluetoothConnected || call.isWiredHeadsetConnected
             CallGridButton(
-              icon = if (call.isSpeakerOn) Icons.Rounded.VolumeUp else Icons.Rounded.VolumeOff,
-              label = stringResource(R.string.speaker),
-              isActive = call.isSpeakerOn,
+              icon = audioIcon,
+              label = audioLabel,
+              isActive = audioActive,
               activeBgColor = Color.White,
               activeIconColor = Color.Black,
-              onClick = { InCallManager.toggleSpeaker() }
+              onClick = {
+                if (headphonesAvailable) {
+                  showAudioRoutePicker = true
+                } else {
+                  InCallManager.toggleSpeaker()
+                }
+              }
             )
 
             CallGridButton(
@@ -542,10 +595,10 @@ fun ActiveCallScreen(
 
           AudioRouteItem(
             title = stringResource(R.string.earpiece),
-            icon = Icons.Rounded.Headset,
-            isSelected = !call.isSpeakerOn && !call.isBluetoothConnected,
+            icon = Icons.Rounded.Phone,
+            isSelected = !call.isSpeakerOn && !call.isBluetoothConnected && !call.isWiredHeadsetConnected,
             onClick = {
-              InCallManager.setAudioRoute(CallAudioState.ROUTE_WIRED_OR_EARPIECE)
+              InCallManager.setAudioRoute(CallAudioState.ROUTE_EARPIECE)
               showAudioRoutePicker = false
             }
           )
@@ -560,13 +613,25 @@ fun ActiveCallScreen(
             }
           )
 
-          if (call.bluetoothDeviceName != null || call.isBluetoothConnected) {
+          if (call.isBluetoothConnected || call.isBluetoothAvailable) {
             AudioRouteItem(
               title = call.bluetoothDeviceName ?: stringResource(R.string.bluetooth),
               icon = Icons.Rounded.Bluetooth,
               isSelected = call.isBluetoothConnected,
               onClick = {
                 InCallManager.setAudioRoute(CallAudioState.ROUTE_BLUETOOTH)
+                showAudioRoutePicker = false
+              }
+            )
+          }
+
+          if (call.isWiredHeadsetConnected || call.isWiredHeadsetAvailable) {
+            AudioRouteItem(
+              title = stringResource(R.string.wired_headset),
+              icon = Icons.Rounded.Headset,
+              isSelected = call.isWiredHeadsetConnected,
+              onClick = {
+                InCallManager.setAudioRoute(CallAudioState.ROUTE_WIRED_HEADSET)
                 showAudioRoutePicker = false
               }
             )
