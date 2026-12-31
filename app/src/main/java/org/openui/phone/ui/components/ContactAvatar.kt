@@ -90,13 +90,19 @@ fun ContactAvatar(
   number: String? = null,
   modifier: Modifier = Modifier
 ) {
+  // Material 3 Expressive uses the organic MaterialShapes container chosen in
+  // the settings; OpenUI Project Style keeps plain circles.
+  val isM3E = org.openui.phone.ui.theme.LocalAppThemeMode.current ==
+    org.openui.phone.ui.theme.AppThemeMode.MATERIAL_3_EXPRESSIVE
+  val m3eShape = org.openui.phone.ui.theme.rememberAppContainerShape()
+  val resolvedShape: Shape = if (isM3E && shape === CircleShape) m3eShape else shape
   val providerBitmap = rememberContactBitmap(photoUri)
   val storedBitmap = rememberAppStoredPhoto(number)
   val bitmap = providerBitmap ?: storedBitmap
   Box(
     modifier = modifier
       .size(size)
-      .clip(shape)
+      .clip(resolvedShape)
       .background(if (bitmap != null) Color.Transparent else avatarColorFor(name)),
     contentAlignment = Alignment.Center
   ) {
@@ -107,7 +113,7 @@ fun ContactAvatar(
         contentScale = ContentScale.Crop,
         modifier = Modifier
           .size(size)
-          .clip(shape)
+          .clip(resolvedShape)
       )
     } else {
       androidx.compose.material3.Text(

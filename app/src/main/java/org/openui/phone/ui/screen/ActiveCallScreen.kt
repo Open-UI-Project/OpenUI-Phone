@@ -10,6 +10,11 @@ import android.telecom.Call
 import android.telecom.CallAudioState
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -17,6 +22,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -67,6 +73,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -80,15 +87,20 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.chrisbanes.haze.hazeSource
 import org.openui.phone.R
 import org.openui.phone.service.InCallManager
 import org.openui.phone.ui.theme.DialerGreen
 import org.openui.phone.ui.theme.DialerRed
 import org.openui.phone.ui.theme.AppThemeMode
 import org.openui.phone.ui.theme.LocalAppThemeMode
+import org.openui.phone.ui.theme.appSurface
 import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(
+  ExperimentalMaterial3Api::class,
+  androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class
+)
 @Composable
 fun ActiveCallScreen(
   onMinimize: () -> Unit = {},
@@ -143,40 +155,69 @@ fun ActiveCallScreen(
   }
 
   val wallpaperActive = org.openui.phone.ui.theme.LocalAppWallpaperActive.current
+  val isM3E = LocalAppThemeMode.current == AppThemeMode.MATERIAL_3_EXPRESSIVE
+  val palette = rememberCallPalette(isM3E)
+  // Haze source for the call background: the controls, keypad and info surfaces
+  // can blur / refract it when the user enabled Blur or Liquid Glass.
+  val callHazeState = dev.chrisbanes.haze.rememberHazeState()
+
+  // Material 3 Expressive: gentle "living" motion for the organic containers.
+  val callMotion = rememberInfiniteTransition(label = "m3e_call_motion")
+  val breathe by callMotion.animateFloat(
+    initialValue = 1f,
+    targetValue = 1.045f,
+    animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+      animation = androidx.compose.animation.core.tween(
+        durationMillis = 2600,
+        easing = androidx.compose.animation.core.FastOutSlowInEasing
+      ),
+      repeatMode = androidx.compose.animation.core.RepeatMode.Reverse
+    ),
+    label = "m3e_call_breathe"
+  )
+  val spin by callMotion.animateFloat(
+    initialValue = 0f,
+    targetValue = 360f,
+    animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+      animation = androidx.compose.animation.core.tween(
+        durationMillis = 26000,
+        easing = androidx.compose.animation.core.LinearEasing
+      )
+    ),
+    label = "m3e_call_spin"
+  )
 
   Box(
     modifier = modifier
       .fillMaxSize()
-      .background(if (wallpaperActive) Color.Transparent else Color(0xFF14141E))
+      .background(if (wallpaperActive) Color.Transparent else palette.background)
       .testTag("active_call_screen")
   ) {
+    androidx.compose.runtime.CompositionLocalProvider(
+      org.openui.phone.ui.theme.LocalHazeState provides callHazeState
+    ) {
     if (photoBitmap != null) {
       Image(
         bitmap = photoBitmap,
         contentDescription = null,
         modifier = Modifier
           .fillMaxSize()
+          .hazeSource(callHazeState)
           .blur(40.dp),
         contentScale = ContentScale.Crop
       )
       Box(
         modifier = Modifier
           .fillMaxSize()
-          .background(Color.Black.copy(alpha = 0.65f))
+          .hazeSource(callHazeState)
+          .background(palette.scrim)
       )
     } else {
       Box(
         modifier = Modifier
           .fillMaxSize()
-          .background(
-            Brush.verticalGradient(
-              colors = listOf(
-                Color(0xFF242238).copy(alpha = if (wallpaperActive) 0.72f else 1f),
-                Color(0xFF181824).copy(alpha = if (wallpaperActive) 0.80f else 1f),
-                Color(0xFF12121A).copy(alpha = if (wallpaperActive) 0.88f else 1f)
-              )
-            )
-          )
+          .hazeSource(callHazeState)
+          .background(palette.gradient(wallpaperActive))
       )
     }
 
@@ -191,7 +232,7 @@ fun ActiveCallScreen(
       Icon(
         imageVector = Icons.Rounded.KeyboardArrowDown,
         contentDescription = stringResource(R.string.hide),
-        tint = Color.White,
+        tint = palette.text,
         modifier = Modifier.size(30.dp)
       )
     }
@@ -215,73 +256,148 @@ fun ActiveCallScreen(
           if (call.state != Call.STATE_RINGING) {
             Text(
               text = "HD+",
-              color = Color.White.copy(alpha = 0.9f),
+              color = palette.textSoft,
               fontSize = 13.sp,
               fontWeight = FontWeight.Bold,
               modifier = Modifier
                 .clip(RoundedCornerShape(4.dp))
-                .background(Color.White.copy(alpha = 0.15f))
+                .background(palette.chipBg)
                 .padding(horizontal = 6.dp, vertical = 2.dp)
             )
             Spacer(modifier = Modifier.width(8.dp))
           }
           Text(
             text = formattedDuration,
-            color = Color.White.copy(alpha = 0.9f),
+            color = palette.textSoft,
             fontSize = 16.sp,
             fontWeight = FontWeight.Medium
           )
         }
 
+        // Material 3 Expressive: the call timer becomes an animated wavy line.
+        if (LocalAppThemeMode.current == AppThemeMode.MATERIAL_3_EXPRESSIVE) {
+          Spacer(modifier = Modifier.height(6.dp))
+          androidx.compose.material3.LinearWavyProgressIndicator(
+            modifier = Modifier
+              .width(132.dp)
+              .height(14.dp),
+            color = MaterialTheme.colorScheme.primary,
+            trackColor = palette.chipBg
+          )
+        }
+
         Spacer(modifier = Modifier.height(36.dp))
 
-        Text(
-          text = call.name.ifEmpty { call.number },
-          fontSize = 32.sp,
-          fontWeight = FontWeight.Bold,
-          color = Color.White,
-          textAlign = TextAlign.Center,
-          maxLines = 2,
-          overflow = TextOverflow.Ellipsis
-        )
+        if (isM3E) {
+          // Living organic blob behind the caller name: slowly rotates and
+          // breathes, so the M3E shape feels alive during the whole call.
+          val blobShape = org.openui.phone.ui.theme.rememberAppContainerShape()
+          Box(contentAlignment = Alignment.Center) {
+            Box(
+              modifier = Modifier
+                .size(190.dp)
+                .graphicsLayer {
+                  rotationZ = spin
+                  scaleX = breathe
+                  scaleY = breathe
+                }
+                .clip(blobShape)
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
+            )
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+              Text(
+                text = call.name.ifEmpty { call.number },
+                fontSize = 32.sp,
+                fontWeight = FontWeight.Bold,
+                color = palette.text,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+              )
 
-        Spacer(modifier = Modifier.height(8.dp))
+              Spacer(modifier = Modifier.height(8.dp))
 
-        Text(
-          text = "${call.phoneType} ${call.number}",
-          fontSize = 15.sp,
-          color = Color.White.copy(alpha = 0.7f),
-          textAlign = TextAlign.Center
-        )
+              Text(
+                text = "${call.phoneType} ${call.number}",
+                fontSize = 15.sp,
+                color = palette.textMuted,
+                textAlign = TextAlign.Center
+              )
+            }
+          }
+        } else {
+          Text(
+            text = call.name.ifEmpty { call.number },
+            fontSize = 32.sp,
+            fontWeight = FontWeight.Bold,
+            color = palette.text,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+          )
+
+          Spacer(modifier = Modifier.height(8.dp))
+
+          Text(
+            text = "${call.phoneType} ${call.number}",
+            fontSize = 15.sp,
+            color = palette.textMuted,
+            textAlign = TextAlign.Center
+          )
+        }
       }
 
       Spacer(modifier = Modifier.weight(1f))
 
       if (call.state == Call.STATE_RINGING) {
         // Center Avatar for Incoming Call
+        val avatarShape = org.openui.phone.ui.theme.rememberAppContainerShape()
         Box(
-          modifier = Modifier
-            .size(110.dp)
-            .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.12f)),
+          modifier = Modifier.size(if (isM3E) 150.dp else 110.dp),
           contentAlignment = Alignment.Center
         ) {
-          if (photoBitmap != null) {
-            Image(
-              bitmap = photoBitmap,
-              contentDescription = null,
-              modifier = Modifier
-                .fillMaxSize()
-                .clip(CircleShape),
-              contentScale = ContentScale.Crop
+          // Material 3 Expressive: the ringing avatar is surrounded by the
+          // animated circular wavy progress indicator.
+          if (isM3E) {
+            androidx.compose.material3.CircularWavyProgressIndicator(
+              modifier = Modifier.size(150.dp),
+              color = MaterialTheme.colorScheme.primary,
+              trackColor = palette.chipBg
             )
-          } else {
-            Icon(
-              imageVector = Icons.Rounded.Person,
-              contentDescription = null,
-              tint = Color.White.copy(alpha = 0.85f),
-              modifier = Modifier.size(60.dp)
-            )
+          }
+
+          Box(
+            modifier = Modifier
+              .size(110.dp)
+              // Living organic shape: slow breathing + very gentle rotation.
+              .graphicsLayer {
+                if (isM3E) {
+                  scaleX = breathe
+                  scaleY = breathe
+                  rotationZ = spin
+                }
+              }
+              .clip(if (isM3E) avatarShape else CircleShape)
+              .background(palette.avatarBg),
+            contentAlignment = Alignment.Center
+          ) {
+            if (photoBitmap != null) {
+              Image(
+                bitmap = photoBitmap,
+                contentDescription = null,
+                modifier = Modifier
+                  .fillMaxSize()
+                  .clip(if (isM3E) avatarShape else CircleShape),
+                contentScale = ContentScale.Crop
+              )
+            } else {
+              Icon(
+                imageVector = Icons.Rounded.Person,
+                contentDescription = null,
+                tint = palette.textFaint,
+                modifier = Modifier.size(60.dp)
+              )
+            }
           }
         }
 
@@ -310,14 +426,14 @@ fun ActiveCallScreen(
             Box(
               modifier = Modifier
                 .size(76.dp)
-                .clip(CircleShape)
-                .background(DialerRed),
+                .clip(if (isM3E) avatarShape else CircleShape)
+                .background(palette.declineContainer),
               contentAlignment = Alignment.Center
             ) {
               Icon(
                 imageVector = Icons.Rounded.CallEnd,
                 contentDescription = declineText,
-                tint = Color.White,
+                tint = palette.declineContent,
                 modifier = Modifier.size(38.dp)
               )
             }
@@ -325,7 +441,7 @@ fun ActiveCallScreen(
               text = declineText,
               fontSize = 15.sp,
               fontWeight = FontWeight.Medium,
-              color = Color.White
+              color = palette.text
             )
           }
 
@@ -340,14 +456,14 @@ fun ActiveCallScreen(
             Box(
               modifier = Modifier
                 .size(76.dp)
-                .clip(CircleShape)
-                .background(DialerGreen),
+                .clip(if (isM3E) avatarShape else CircleShape)
+                .background(palette.answerContainer),
               contentAlignment = Alignment.Center
             ) {
               Icon(
                 imageVector = Icons.Rounded.Call,
                 contentDescription = answerText,
-                tint = Color.White,
+                tint = palette.answerContent,
                 modifier = Modifier.size(38.dp)
               )
             }
@@ -355,7 +471,7 @@ fun ActiveCallScreen(
               text = answerText,
               fontSize = 15.sp,
               fontWeight = FontWeight.Medium,
-              color = Color.White
+              color = palette.text
             )
           }
         }
@@ -382,7 +498,7 @@ fun ActiveCallScreen(
               icon = if (call.isMuted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
               label = if (call.isMuted) stringResource(R.string.mic_on) else stringResource(R.string.mic_off),
               isActive = call.isMuted,
-              activeBgColor = Color.White,
+              activeBgColor = palette.text,
               activeIconColor = Color.Black,
               onClick = { InCallManager.toggleMute() }
             )
@@ -397,7 +513,7 @@ fun ActiveCallScreen(
               label = headsetButtonLabel,
               isActive = call.isBluetoothConnected || call.isWiredHeadsetConnected,
               activeBgColor = Color(0xFF1B8A44),
-              activeIconColor = Color.White,
+              activeIconColor = palette.text,
               onClick = { showAudioRoutePicker = true }
             )
           }
@@ -430,7 +546,7 @@ fun ActiveCallScreen(
               icon = audioIcon,
               label = audioLabel,
               isActive = audioActive,
-              activeBgColor = Color.White,
+              activeBgColor = palette.text,
               activeIconColor = Color.Black,
               onClick = {
                 if (headphonesAvailable) {
@@ -459,22 +575,43 @@ fun ActiveCallScreen(
 
         Spacer(modifier = Modifier.height(36.dp))
 
-        val isM3E = LocalAppThemeMode.current == AppThemeMode.MATERIAL_3_EXPRESSIVE
-        val endCallShape = if (isM3E) RoundedCornerShape(32.dp) else CircleShape
-        val endCallModifier = if (isM3E) Modifier.size(width = 130.dp, height = 64.dp) else Modifier.size(72.dp)
+        // Material 3 Expressive: the End Call button uses the same organic
+        // MaterialShapes container as the avatar (shape morphs + springy tap).
+        val endCallShape: androidx.compose.ui.graphics.Shape = if (isM3E) {
+          org.openui.phone.ui.theme.rememberAppContainerShape()
+        } else {
+          CircleShape
+        }
+        val endCallModifier =
+          if (isM3E) Modifier.size(width = 132.dp, height = 72.dp) else Modifier.size(72.dp)
+        val endInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+        val endPressed by endInteraction.collectIsPressedAsState()
+        val endScale by animateFloatAsState(
+          targetValue = if (endPressed) 0.93f else 1f,
+          animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium),
+          label = "m3e_end_call_scale"
+        )
 
         Box(
           modifier = endCallModifier
+            .graphicsLayer {
+              scaleX = endScale
+              scaleY = endScale
+            }
             .clip(endCallShape)
-            .background(DialerRed)
-            .clickable { InCallManager.endCall() }
+            .background(palette.endCallContainer)
+            .clickable(
+              interactionSource = endInteraction,
+              indication = androidx.compose.material3.ripple(color = palette.endCallContent),
+              onClick = { InCallManager.endCall() }
+            )
             .testTag("end_call_button"),
           contentAlignment = Alignment.Center
         ) {
           Icon(
             imageVector = Icons.Rounded.CallEnd,
             contentDescription = stringResource(R.string.end_call),
-            tint = Color.White,
+            tint = palette.endCallContent,
             modifier = Modifier.size(36.dp)
           )
         }
@@ -501,7 +638,7 @@ fun ActiveCallScreen(
     if (showMoreMenu) {
       ModalBottomSheet(
         onDismissRequest = { showMoreMenu = false },
-        containerColor = Color(0xFF1F1F2C)
+        containerColor = palette.sheetContainer
       ) {
         Column(
           modifier = Modifier
@@ -510,7 +647,7 @@ fun ActiveCallScreen(
         ) {
           Text(
             text = stringResource(R.string.call_options),
-            color = Color.White,
+            color = palette.text,
             fontSize = 18.sp,
             fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(bottom = 16.dp, start = 8.dp)
@@ -530,13 +667,13 @@ fun ActiveCallScreen(
             Icon(
               imageVector = Icons.Rounded.Person,
               contentDescription = null,
-              tint = Color.White,
+              tint = palette.text,
               modifier = Modifier.size(24.dp)
             )
             Spacer(modifier = Modifier.width(16.dp))
             Text(
               text = stringResource(R.string.view_contact),
-              color = Color.White,
+              color = palette.text,
               fontSize = 16.sp,
               fontWeight = FontWeight.Medium
             )
@@ -558,13 +695,13 @@ fun ActiveCallScreen(
             Icon(
               imageVector = Icons.Rounded.Send,
               contentDescription = null,
-              tint = Color.White,
+              tint = palette.text,
               modifier = Modifier.size(24.dp)
             )
             Spacer(modifier = Modifier.width(16.dp))
             Text(
               text = stringResource(R.string.send_message),
-              color = Color.White,
+              color = palette.text,
               fontSize = 16.sp,
               fontWeight = FontWeight.Medium
             )
@@ -578,7 +715,7 @@ fun ActiveCallScreen(
     if (showAudioRoutePicker) {
       ModalBottomSheet(
         onDismissRequest = { showAudioRoutePicker = false },
-        containerColor = Color(0xFF1F1F2C)
+        containerColor = palette.sheetContainer
       ) {
         Column(
           modifier = Modifier
@@ -587,7 +724,7 @@ fun ActiveCallScreen(
         ) {
           Text(
             text = stringResource(R.string.audio_source),
-            color = Color.White,
+            color = palette.text,
             fontSize = 18.sp,
             fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(bottom = 16.dp, start = 8.dp)
@@ -651,6 +788,7 @@ fun ActiveCallScreen(
         onDismiss = { showContactDetailsDialog = false }
       )
     }
+    }
   }
 }
 
@@ -664,11 +802,76 @@ private fun CallGridButton(
   onClick: () -> Unit
 ) {
   val isM3E = LocalAppThemeMode.current == AppThemeMode.MATERIAL_3_EXPRESSIVE
-  val buttonShape = if (isM3E) RoundedCornerShape(20.dp) else CircleShape
-  val resolvedActiveBg = if (isM3E) MaterialTheme.colorScheme.primaryContainer else activeBgColor
-  val resolvedActiveIcon = if (isM3E) MaterialTheme.colorScheme.onPrimaryContainer else activeIconColor
-  val resolvedInactiveBg = if (isM3E) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f) else Color(0xFF2C2C38).copy(alpha = 0.85f)
-  val resolvedInactiveIcon = if (isM3E) MaterialTheme.colorScheme.onSurfaceVariant else Color.White
+
+  if (isM3E) {
+    // Material 3 Expressive: a FilledTonalToggleButton whose corners morph
+    // between the idle and the checked state with spring physics.
+    val scheme = MaterialTheme.colorScheme
+    Column(
+      horizontalAlignment = Alignment.CenterHorizontally,
+      modifier = Modifier.width(96.dp)
+    ) {
+      val effectOn = org.openui.phone.ui.theme.isSurfaceEffectActive()
+      // When Blur / Liquid Glass is on, the button itself is a glass circle
+      // (no extra halo, macOS/iOS style); with the effect off it stays a normal
+      // tonal Material button, exactly as before.
+      androidx.compose.material3.FilledTonalToggleButton(
+        checked = isActive,
+        onCheckedChange = { onClick() },
+        modifier = Modifier
+          .size(64.dp)
+          .then(
+            if (effectOn) {
+              Modifier.appSurface(shape = CircleShape, color = scheme.surfaceContainerHigh)
+            } else {
+              Modifier
+            }
+          ),
+        shapes = androidx.compose.material3.FilledTonalToggleButtonDefaults.shapesFor(
+          androidx.compose.material3.FilledTonalToggleButtonDefaults.size
+        ),
+        colors = androidx.compose.material3.ToggleButtonDefaults.colors(
+          containerColor = if (effectOn) Color.Transparent else scheme.surfaceContainerHigh,
+          contentColor = scheme.onSurfaceVariant,
+          checkedContainerColor = if (effectOn) {
+            scheme.primary.copy(alpha = 0.35f)
+          } else {
+            scheme.primaryContainer
+          },
+          checkedContentColor = if (effectOn) scheme.onSurface else scheme.onPrimaryContainer
+        ),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)
+      ) {
+        // The icon goes into the content slot (not the `icon` slot): the icon
+        // slot always appends a spacer, which is what pushed the glyph off
+        // centre before.
+        Icon(
+          imageVector = icon,
+          contentDescription = label,
+          modifier = Modifier.size(26.dp)
+        )
+      }
+
+      Spacer(modifier = Modifier.height(8.dp))
+
+      Text(
+        text = label,
+        fontSize = 12.sp,
+        color = scheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+        lineHeight = 15.sp
+      )
+    }
+    return
+  }
+
+  val buttonShape = CircleShape
+  val resolvedActiveBg = activeBgColor
+  val resolvedActiveIcon = activeIconColor
+  val resolvedInactiveBg = Color(0xFF2C2C38).copy(alpha = 0.85f)
+  val resolvedInactiveIcon = Color.White
 
   Column(
     horizontalAlignment = Alignment.CenterHorizontally,
@@ -677,8 +880,12 @@ private fun CallGridButton(
     Box(
       modifier = Modifier
         .size(64.dp)
-        .clip(buttonShape)
-        .background(if (isActive) resolvedActiveBg else resolvedInactiveBg)
+        // OpenUI Project Style: with the effect off this is exactly the old
+        // solid circle; with Blur / Liquid Glass on the button becomes glass.
+        .appSurface(
+          shape = buttonShape,
+          color = if (isActive) resolvedActiveBg else resolvedInactiveBg
+        )
         .clickable { onClick() },
       contentAlignment = Alignment.Center
     ) {
@@ -751,6 +958,18 @@ private fun InCallDtmfDialpad(
   onDigitClick: (String) -> Unit,
   onDismiss: () -> Unit
 ) {
+  // Material 3 Expressive draws the keypad from the Monet scheme; OpenUI keeps
+  // its original dark night-blue card.
+  val dtmIsM3E = LocalAppThemeMode.current == AppThemeMode.MATERIAL_3_EXPRESSIVE
+  val scheme = MaterialTheme.colorScheme
+  val dtmfCardBg = if (dtmIsM3E) scheme.surfaceContainerHigh else Color(0xFF1E1E2A)
+  val dtmfText = if (dtmIsM3E) scheme.onSurface else Color.White
+  val dtmfMuted = if (dtmIsM3E) scheme.onSurfaceVariant else Color.White.copy(alpha = 0.7f)
+  val dtmfPlaceholder = if (dtmIsM3E) scheme.onSurfaceVariant.copy(alpha = 0.6f) else Color.White.copy(alpha = 0.4f)
+  val dtmfKeyBg = if (dtmIsM3E) scheme.surfaceContainerHighest else Color(0xFF2E2E3E)
+  val dtmfKeyShape: androidx.compose.ui.graphics.Shape =
+    if (dtmIsM3E) org.openui.phone.ui.theme.rememberAppContainerShape() else CircleShape
+
   var toneGen by remember {
     mutableStateOf<ToneGenerator?>(null)
   }
@@ -785,9 +1004,22 @@ private fun InCallDtmfDialpad(
   Card(
     modifier = Modifier
       .fillMaxWidth()
-      .padding(12.dp),
+      .padding(12.dp)
+      .then(
+        if (org.openui.phone.ui.theme.isSurfaceEffectActive()) {
+          Modifier.appSurface(shape = RoundedCornerShape(28.dp), color = dtmfCardBg)
+        } else {
+          Modifier
+        }
+      ),
     shape = RoundedCornerShape(28.dp),
-    colors = CardDefaults.cardColors(containerColor = Color(0xFF1E1E2A))
+    colors = CardDefaults.cardColors(
+      containerColor = if (org.openui.phone.ui.theme.isSurfaceEffectActive()) {
+        Color.Transparent
+      } else {
+        dtmfCardBg
+      }
+    )
   ) {
     Column(
       modifier = Modifier
@@ -802,13 +1034,13 @@ private fun InCallDtmfDialpad(
       ) {
         Text(
           text = stringResource(R.string.keypad),
-          color = Color.White,
+          color = dtmfText,
           fontSize = 16.sp,
           fontWeight = FontWeight.Bold
         )
 
         TextButton(onClick = onDismiss) {
-          Text(text = stringResource(R.string.hide), color = Color.White.copy(alpha = 0.7f), fontSize = 14.sp)
+          Text(text = stringResource(R.string.hide), color = dtmfMuted, fontSize = 14.sp)
         }
       }
 
@@ -821,7 +1053,7 @@ private fun InCallDtmfDialpad(
       ) {
         Text(
           text = dtmfDigits.ifEmpty { "Наберите номер..." },
-          color = if (dtmfDigits.isNotEmpty()) Color.White else Color.White.copy(alpha = 0.4f),
+          color = if (dtmfDigits.isNotEmpty()) dtmfText else dtmfPlaceholder,
           fontSize = 24.sp,
           fontWeight = FontWeight.Bold,
           textAlign = TextAlign.Center
@@ -847,8 +1079,8 @@ private fun InCallDtmfDialpad(
               Box(
                 modifier = Modifier
                   .size(64.dp)
-                  .clip(CircleShape)
-                  .background(Color(0xFF2E2E3E))
+                  .clip(dtmfKeyShape)
+                  .background(dtmfKeyBg)
                   .clickable {
                     playAudioTone(digit)
                     onDigitClick(digit)
@@ -857,7 +1089,7 @@ private fun InCallDtmfDialpad(
               ) {
                 Text(
                   text = digit,
-                  color = Color.White,
+                  color = dtmfText,
                   fontSize = 24.sp,
                   fontWeight = FontWeight.SemiBold
                 )
@@ -878,12 +1110,21 @@ private fun ContactDetailsDialog(
   photoBitmap: androidx.compose.ui.graphics.ImageBitmap?,
   onDismiss: () -> Unit
 ) {
+  val dialogIsM3E = LocalAppThemeMode.current == AppThemeMode.MATERIAL_3_EXPRESSIVE
+  val scheme = MaterialTheme.colorScheme
+  val dialogBg = if (dialogIsM3E) scheme.surfaceContainerHigh else Color(0xFF222232)
+  val dialogText = if (dialogIsM3E) scheme.onSurface else Color.White
+  val dialogMuted = if (dialogIsM3E) scheme.onSurfaceVariant else Color.White.copy(alpha = 0.7f)
+  val dialogAvatarBg = if (dialogIsM3E) scheme.surfaceContainerHighest else Color(0xFF3E3E52)
+  val dialogAvatarShape: androidx.compose.ui.graphics.Shape =
+    if (dialogIsM3E) org.openui.phone.ui.theme.rememberAppContainerShape() else CircleShape
+
   Card(
     modifier = Modifier
       .fillMaxWidth(0.85f)
       .padding(16.dp),
     shape = RoundedCornerShape(28.dp),
-    colors = CardDefaults.cardColors(containerColor = Color(0xFF222232))
+    colors = CardDefaults.cardColors(containerColor = dialogBg)
   ) {
     Column(
       modifier = Modifier
@@ -897,21 +1138,21 @@ private fun ContactDetailsDialog(
           contentDescription = null,
           modifier = Modifier
             .size(80.dp)
-            .clip(CircleShape),
+            .clip(dialogAvatarShape),
           contentScale = ContentScale.Crop
         )
       } else {
         Box(
           modifier = Modifier
             .size(80.dp)
-            .clip(CircleShape)
-            .background(Color(0xFF3E3E52)),
+            .clip(dialogAvatarShape)
+            .background(dialogAvatarBg),
           contentAlignment = Alignment.Center
         ) {
           Icon(
             imageVector = Icons.Rounded.Person,
             contentDescription = null,
-            tint = Color.White,
+            tint = dialogText,
             modifier = Modifier.size(44.dp)
           )
         }
@@ -921,7 +1162,7 @@ private fun ContactDetailsDialog(
 
       Text(
         text = name,
-        color = Color.White,
+        color = dialogText,
         fontSize = 20.sp,
         fontWeight = FontWeight.Bold,
         textAlign = TextAlign.Center
@@ -931,7 +1172,7 @@ private fun ContactDetailsDialog(
 
       Text(
         text = "$phoneType $number",
-        color = Color.White.copy(alpha = 0.7f),
+        color = dialogMuted,
         fontSize = 14.sp,
         textAlign = TextAlign.Center
       )
@@ -942,8 +1183,94 @@ private fun ContactDetailsDialog(
         onClick = onDismiss,
         modifier = Modifier.fillMaxWidth()
       ) {
-        Text(text = stringResource(R.string.close), color = Color.White, fontSize = 16.sp)
+        Text(
+          text = stringResource(R.string.close),
+          color = if (dialogIsM3E) scheme.primary else Color.White,
+          fontSize = 16.sp
+        )
       }
     }
   }
 }
+
+/**
+ * Colour palette of the In-Call screen.
+ *
+ * For Material 3 Expressive every colour comes from the active [ColorScheme],
+ * so with Monet enabled the whole call screen (including the End Call button
+ * and the ringing Answer / Decline buttons) follows the wallpaper palette.
+ * OpenUI Project Style keeps its original fixed colours.
+ */
+private data class CallPalette(
+  val text: Color,
+  val textSoft: Color,
+  val textMuted: Color,
+  val textFaint: Color,
+  val scrim: Color,
+  val chipBg: Color,
+  val avatarBg: Color,
+  val background: Color,
+  val gradientColors: List<Color>,
+  val endCallContainer: Color,
+  val endCallContent: Color,
+  val answerContainer: Color,
+  val answerContent: Color,
+  val declineContainer: Color,
+  val declineContent: Color,
+  val sheetContainer: Color
+) {
+  fun gradient(wallpaperActive: Boolean): Brush = Brush.verticalGradient(
+    colors = gradientColors.mapIndexed { index, color ->
+      color.copy(alpha = if (wallpaperActive) 0.72f + index * 0.08f else 1f)
+    }
+  )
+}
+
+@Composable
+private fun rememberCallPalette(isM3E: Boolean): CallPalette {
+  val scheme = MaterialTheme.colorScheme
+  return if (isM3E) {
+    CallPalette(
+      text = scheme.onSurface,
+      textSoft = scheme.onSurface.copy(alpha = 0.92f),
+      textMuted = scheme.onSurfaceVariant,
+      textFaint = scheme.onSurfaceVariant.copy(alpha = 0.9f),
+      scrim = scheme.surface.copy(alpha = 0.72f),
+      chipBg = scheme.surfaceContainerHighest,
+      avatarBg = scheme.surfaceContainerHigh,
+      background = scheme.surface,
+      gradientColors = listOf(
+        scheme.surfaceContainerHighest,
+        scheme.surfaceContainer,
+        scheme.surface
+      ),
+      endCallContainer = scheme.error,
+      endCallContent = scheme.onError,
+      answerContainer = scheme.primary,
+      answerContent = scheme.onPrimary,
+      declineContainer = scheme.errorContainer,
+      declineContent = scheme.onErrorContainer,
+      sheetContainer = scheme.surfaceContainerHigh
+    )
+  } else {
+    CallPalette(
+      text = Color.White,
+      textSoft = Color.White.copy(alpha = 0.9f),
+      textMuted = Color.White.copy(alpha = 0.7f),
+      textFaint = Color.White.copy(alpha = 0.85f),
+      scrim = Color.Black.copy(alpha = 0.65f),
+      chipBg = Color.White.copy(alpha = 0.15f),
+      avatarBg = Color.White.copy(alpha = 0.12f),
+      background = Color(0xFF14141E),
+      gradientColors = listOf(Color(0xFF242238), Color(0xFF181824), Color(0xFF12121A)),
+      endCallContainer = DialerRed,
+      endCallContent = Color.White,
+      answerContainer = DialerGreen,
+      answerContent = Color.White,
+      declineContainer = DialerRed,
+      declineContent = Color.White,
+      sheetContainer = Color(0xFF1F1F2C)
+    )
+  }
+}
+

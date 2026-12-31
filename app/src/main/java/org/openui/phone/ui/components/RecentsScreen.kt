@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.provider.CallLog
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -24,6 +25,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -31,12 +33,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -47,9 +52,11 @@ import androidx.compose.material.icons.automirrored.rounded.CallReceived
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.CallMissed
 import androidx.compose.material.icons.rounded.ChatBubble
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FormatListBulleted
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MoreVert
@@ -72,6 +79,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -80,9 +88,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -105,6 +115,15 @@ import org.openui.phone.ui.theme.LightBackground
 import org.openui.phone.ui.theme.PureBlackBackground
 import org.openui.phone.ui.theme.AppThemeMode
 import org.openui.phone.ui.theme.LocalAppThemeMode
+import org.openui.phone.ui.theme.appSurface
+
+/** How the call history is ordered. */
+private enum class RecentsSort(val title: String) {
+  NEWEST("Последние вызовы"),
+  OLDEST("Самые первые"),
+  BY_NAME("По имени"),
+  MISSED("Только пропущенные")
+}
 
 @Composable
 fun RecentsScreen(
@@ -116,6 +135,8 @@ fun RecentsScreen(
   onRequestDefaultDialer: () -> Unit = {},
   onOpenContactCard: (ContactItem) -> Unit = {},
   onOpenUnknownCall: (RecentCall) -> Unit = {},
+
+  onSelectionModeChange: (Boolean) -> Unit = {},
   modifier: Modifier = Modifier
 ) {
   val context = LocalContext.current
@@ -124,16 +145,26 @@ fun RecentsScreen(
   var searchQuery by remember { mutableStateOf("") }
   var isSearchVisible by remember { mutableStateOf(false) }
   var isMenuExpanded by remember { mutableStateOf(false) }
+  var isSortMenuExpanded by remember { mutableStateOf(false) }
+  var sortMode by remember { mutableStateOf(RecentsSort.NEWEST) }
+  var selectedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+  var showDeleteConfirm by remember { mutableStateOf(false) }
   var showAboutDialog by remember { mutableStateOf(false) }
   var showSettingsDialog by remember { mutableStateOf(false) }
   val scope = rememberCoroutineScope()
+
+  val selectionMode = selectedIds.isNotEmpty()
+
+  LaunchedEffect(selectionMode) {
+    onSelectionModeChange(selectionMode)
+  }
 
   val hasCallLogPermission = remember(context) {
     ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALL_LOG) == PackageManager.PERMISSION_GRANTED
   }
 
-  val filteredRecents = remember(recents, searchQuery) {
-    if (searchQuery.isBlank()) {
+  val filteredRecents = remember(recents, searchQuery, sortMode) {
+    val searched = if (searchQuery.isBlank()) {
       recents
     } else {
       recents.filter {
@@ -141,10 +172,44 @@ fun RecentsScreen(
           it.number.contains(searchQuery)
       }
     }
+    when (sortMode) {
+      RecentsSort.NEWEST -> searched
+      RecentsSort.OLDEST -> searched.reversed()
+      RecentsSort.BY_NAME -> searched.sortedBy { it.displayName.lowercase() }
+      RecentsSort.MISSED -> searched.filter { it.isMissed }
+    }
   }
 
-  val groupedRecents = remember(filteredRecents) {
-    filteredRecents.groupBy { it.dateGroup }
+  val groupedRecents = remember(filteredRecents, sortMode) {
+    if (sortMode == RecentsSort.BY_NAME) {
+      mapOf("По имени" to filteredRecents)
+    } else {
+      filteredRecents.groupBy { it.dateGroup }
+    }
+  }
+
+  fun clearSelection() {
+    selectedIds = emptySet()
+    expandedCallId = null
+  }
+
+  fun deleteSelectedForever() {
+    val ids = selectedIds.toList()
+    if (ids.isEmpty()) return
+    scope.launch {
+      withContext(Dispatchers.IO) {
+        try {
+          val placeholders = ids.joinToString(",") { "?" }
+          context.contentResolver.delete(
+            CallLog.Calls.CONTENT_URI,
+            "${CallLog.Calls._ID} IN ($placeholders)",
+            ids.map { it.toString() }.toTypedArray()
+          )
+        } catch (_: Exception) {}
+      }
+      clearSelection()
+      onRefresh()
+    }
   }
 
   val themeMode = LocalAppThemeMode.current
@@ -163,21 +228,64 @@ fun RecentsScreen(
   val dividerColor = if (isM3E) MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f) else if (isDark) Color(0xFF26262C) else Color(0xFFE5E5EA)
   val textMuted = if (isM3E) MaterialTheme.colorScheme.onSurfaceVariant else if (isDark) Color(0xFF8E8E93) else Color(0xFF6E6E73)
 
-  BackHandler(enabled = isSearchVisible) {
-    isSearchVisible = false
-    searchQuery = ""
+  BackHandler(enabled = selectionMode || isSearchVisible) {
+    when {
+      selectionMode -> clearSelection()
+      else -> {
+        isSearchVisible = false
+        searchQuery = ""
+      }
+    }
   }
 
   if (showSettingsDialog) {
     SettingsDialog(onDismiss = { showSettingsDialog = false })
   }
 
+  Box(modifier = modifier.fillMaxSize()) {
   Column(
-    modifier = modifier
+    modifier = Modifier
       .fillMaxSize()
       .background(screenBg)
       .statusBarsPadding()
   ) {
+    if (selectionMode) {
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(start = 8.dp, end = 8.dp, top = 12.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        IconButton(onClick = { clearSelection() }) {
+          Icon(
+            imageVector = Icons.Rounded.Close,
+            contentDescription = "Отмена",
+            tint = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.size(24.dp)
+          )
+        }
+        Text(
+          text = "Выбрано: ${selectedIds.size}",
+          color = MaterialTheme.colorScheme.onBackground,
+          fontSize = 20.sp,
+          fontWeight = FontWeight.Bold,
+          modifier = Modifier.weight(1f)
+        )
+        TextButton(
+          onClick = {
+            selectedIds = filteredRecents.map { it.id }.toSet()
+          },
+          modifier = Modifier.testTag("recents_select_all")
+        ) {
+          Text(
+            text = "Выбрать все",
+            color = MaterialTheme.colorScheme.primary,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold
+          )
+        }
+      }
+    } else {
     Row(
       modifier = Modifier
         .fillMaxWidth()
@@ -193,13 +301,56 @@ fun RecentsScreen(
       )
 
       Row(verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = { }) {
-          Icon(
-            imageVector = Icons.Rounded.Tune,
-            contentDescription = stringResource(R.string.filter),
-            tint = MaterialTheme.colorScheme.onBackground,
-            modifier = Modifier.size(22.dp)
-          )
+        Box {
+          IconButton(onClick = { isSortMenuExpanded = true }) {
+            Icon(
+              imageVector = Icons.Rounded.Tune,
+              contentDescription = "Сортировка вызовов",
+              tint = if (sortMode == RecentsSort.NEWEST) {
+                MaterialTheme.colorScheme.onBackground
+              } else {
+                MaterialTheme.colorScheme.primary
+              },
+              modifier = Modifier.size(22.dp)
+            )
+          }
+
+          DropdownMenu(
+            expanded = isSortMenuExpanded,
+            onDismissRequest = { isSortMenuExpanded = false },
+            modifier = Modifier.background(MaterialTheme.colorScheme.surface)
+          ) {
+            RecentsSort.entries.forEach { option ->
+              DropdownMenuItem(
+                text = {
+                  Text(
+                    text = option.title,
+                    color = if (option == sortMode) {
+                      MaterialTheme.colorScheme.primary
+                    } else {
+                      MaterialTheme.colorScheme.onSurface
+                    },
+                    fontSize = 14.sp,
+                    fontWeight = if (option == sortMode) FontWeight.Bold else FontWeight.Normal
+                  )
+                },
+                leadingIcon = {
+                  if (option == sortMode) {
+                    Icon(
+                      imageVector = Icons.Rounded.Check,
+                      contentDescription = null,
+                      tint = MaterialTheme.colorScheme.primary,
+                      modifier = Modifier.size(18.dp)
+                    )
+                  }
+                },
+                onClick = {
+                  sortMode = option
+                  isSortMenuExpanded = false
+                }
+              )
+            }
+          }
         }
 
         IconButton(onClick = { isSearchVisible = !isSearchVisible }) {
@@ -257,6 +408,7 @@ fun RecentsScreen(
           }
         }
       }
+    }
     }
 
     if (showAboutDialog) {
@@ -323,7 +475,11 @@ fun RecentsScreen(
         )
       }
       else -> {
-        val groupCardShape = remember { RoundedCornerShape(22.dp) }
+        val groupCardShape = if (isM3E) {
+          MaterialTheme.shapes.largeIncreased
+        } else {
+          remember { RoundedCornerShape(22.dp) }
+        }
 
         LazyColumn(
           modifier = Modifier
@@ -350,18 +506,35 @@ fun RecentsScreen(
                   .background(cardBg)
               ) {
                 callsInGroup.forEachIndexed { index, call ->
-                  val isExpanded = expandedCallId == call.id
+                  val isExpanded = expandedCallId == call.id && !selectionMode
 
                   RecentCallRow(
                     call = call,
                     isExpanded = isExpanded,
+                    isSelected = selectedIds.contains(call.id),
+                    selectionMode = selectionMode,
                     onRowClick = {
-                      expandedCallId = if (isExpanded) null else call.id
+                      if (selectionMode) {
+                        selectedIds = if (selectedIds.contains(call.id)) {
+                          selectedIds - call.id
+                        } else {
+                          selectedIds + call.id
+                        }
+                      } else {
+                        expandedCallId = if (isExpanded) null else call.id
+                      }
+                    },
+                    onLongPress = {
+                      if (!selectionMode) {
+                        expandedCallId = null
+                        selectedIds = selectedIds + call.id
+                      }
                     },
                     onCallClick = { onCallClick(call.number, call.name, call.photoUri) },
                     onSmsClick = {
                       org.openui.phone.util.SmsHelper.openSmsConversation(context, call.number)
                     },
+
                     onDetailsClick = {
                       scope.launch {
                         val contact = withContext(Dispatchers.IO) {
@@ -390,6 +563,149 @@ fun RecentsScreen(
 
           item {
             Spacer(modifier = Modifier.height(bottomContentPadding + 20.dp))
+          }
+        }
+      }
+    }
+  }
+
+    // Bottom action pill that replaces the navigation bar while calls are
+    // selected: delete forever (with confirmation) or cancel.
+    AnimatedVisibility(
+      visible = selectionMode,
+      enter = fadeIn() + slideInVertically { it / 2 },
+      exit = fadeOut() + slideOutVertically { it / 2 },
+      modifier = Modifier.align(Alignment.BottomCenter)
+    ) {
+      SelectionActionPill(
+        count = selectedIds.size,
+        onCancel = { clearSelection() },
+        onDelete = { showDeleteConfirm = true }
+      )
+    }
+  }
+
+  if (showDeleteConfirm) {
+    androidx.compose.material3.AlertDialog(
+      onDismissRequest = { showDeleteConfirm = false },
+      containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+      title = {
+        Text(
+          text = "Удалить вызовы?",
+          color = MaterialTheme.colorScheme.onSurface,
+          fontWeight = FontWeight.Bold
+        )
+      },
+      text = {
+        Text(
+          text = "Выбранные вызовы (${selectedIds.size}) будут удалены из журнала навсегда. Восстановить их будет нельзя.",
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          fontSize = 14.sp
+        )
+      },
+      confirmButton = {
+        TextButton(
+          onClick = {
+            showDeleteConfirm = false
+            deleteSelectedForever()
+          },
+          modifier = Modifier.testTag("recents_delete_confirm")
+        ) {
+          Text(
+            text = "Удалить",
+            color = MaterialTheme.colorScheme.error,
+            fontWeight = FontWeight.Bold
+          )
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { showDeleteConfirm = false }) {
+          Text(text = "Отмена", color = MaterialTheme.colorScheme.primary)
+        }
+      }
+    )
+  }
+}
+
+/**
+ * The pill that takes the place of the bottom navigation bar while the user is
+ * picking calls to delete: "Отмена" on the left, "Удалить (N)" on the right.
+ */
+@Composable
+private fun SelectionActionPill(
+  count: Int,
+  onCancel: () -> Unit,
+  onDelete: () -> Unit
+) {
+  val shape = RoundedCornerShape(34.dp)
+  Box(
+    modifier = Modifier
+      .fillMaxWidth()
+      // Anchored to the very bottom of the screen, right above the system
+      // navigation bar — it never depends on the height of the app nav bar.
+      .windowInsetsPadding(WindowInsets.navigationBars)
+      .padding(bottom = 14.dp)
+      .padding(horizontal = 16.dp),
+    contentAlignment = Alignment.Center
+  ) {
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .shadow(elevation = 12.dp, shape = shape, clip = false)
+        .appSurface(
+          shape = shape,
+          color = MaterialTheme.colorScheme.surfaceContainerHigh,
+          edge = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f)
+        )
+        .padding(horizontal = 10.dp, vertical = 8.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+      TextButton(
+        onClick = onCancel,
+        modifier = Modifier
+          .weight(1f)
+          .height(52.dp)
+          .testTag("recents_selection_cancel")
+      ) {
+        Text(
+          text = "Отмена",
+          color = MaterialTheme.colorScheme.onSurface,
+          fontSize = 15.sp,
+          fontWeight = FontWeight.SemiBold
+        )
+      }
+
+      Box(
+        modifier = Modifier
+          .weight(1f)
+          .height(52.dp)
+          .testTag("recents_selection_delete")
+      ) {
+        Button(
+          onClick = onDelete,
+          shape = RoundedCornerShape(26.dp),
+          contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
+          colors = ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.error,
+            contentColor = MaterialTheme.colorScheme.onError
+          ),
+          modifier = Modifier.fillMaxSize()
+        ) {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+              imageVector = Icons.Rounded.Delete,
+              contentDescription = null,
+              tint = MaterialTheme.colorScheme.onError,
+              modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+              text = "Удалить ($count)",
+              color = MaterialTheme.colorScheme.onError,
+              fontSize = 15.sp,
+              fontWeight = FontWeight.Bold
+            )
           }
         }
       }
@@ -531,13 +847,18 @@ private fun EmptyRecentsState(
   }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun RecentCallRow(
   call: RecentCall,
   isExpanded: Boolean,
+  isSelected: Boolean,
+  selectionMode: Boolean,
   onRowClick: () -> Unit,
+  onLongPress: () -> Unit,
   onCallClick: () -> Unit,
   onSmsClick: () -> Unit,
+
   onDetailsClick: () -> Unit,
   modifier: Modifier = Modifier
 ) {
@@ -551,6 +872,7 @@ private fun RecentCallRow(
 
   val isM3E = LocalAppThemeMode.current == AppThemeMode.MATERIAL_3_EXPRESSIVE
   val callPrimaryColor = if (isM3E) MaterialTheme.colorScheme.primary else DialerGreen
+  val containerShape = org.openui.phone.ui.theme.rememberAppContainerShape()
 
   val arrowTint = when {
     call.isMissed -> DialerRed
@@ -560,9 +882,14 @@ private fun RecentCallRow(
 
   val buttonBg = if (isM3E) MaterialTheme.colorScheme.surfaceVariant else if (isDark) Color(0xFF2A2A30) else Color(0xFFF2F2F7)
   val expandedBg = if (isM3E) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f) else if (isDark) Color(0xFF1E1E24) else Color(0xFFF5F5FA)
+  val selectedBg = if (isM3E) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f) else if (isDark) Color(0xFF1B2A22) else Color(0xFFE3F5EA)
 
   val rowBackground by androidx.compose.animation.animateColorAsState(
-    targetValue = if (isExpanded) expandedBg else Color.Transparent,
+    targetValue = when {
+      isSelected -> selectedBg
+      isExpanded -> expandedBg
+      else -> Color.Transparent
+    },
     animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
     label = "recent_row_bg"
   )
@@ -577,10 +904,11 @@ private fun RecentCallRow(
     modifier = modifier
       .fillMaxWidth()
       .background(rowBackground)
-      .clickable(
+      .combinedClickable(
         interactionSource = remember { MutableInteractionSource() },
         indication = androidx.compose.material3.ripple(color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.1f)),
-        onClick = onRowClick
+        onClick = onRowClick,
+        onLongClick = onLongPress
       )
       .padding(horizontal = 18.dp, vertical = verticalPadding)
   ) {
@@ -607,14 +935,19 @@ private fun RecentCallRow(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically
       ) {
-        Icon(
-          imageVector = arrowIcon,
-          contentDescription = null,
-          tint = arrowTint,
-          modifier = Modifier.size(18.dp)
-        )
+        if (selectionMode) {
+          SelectionCheckbox(isSelected = isSelected)
+          Spacer(modifier = Modifier.width(12.dp))
+        } else {
+          Icon(
+            imageVector = arrowIcon,
+            contentDescription = null,
+            tint = arrowTint,
+            modifier = Modifier.size(18.dp)
+          )
 
-        Spacer(modifier = Modifier.width(14.dp))
+          Spacer(modifier = Modifier.width(14.dp))
+        }
 
         Text(
           text = call.displayName,
@@ -657,7 +990,7 @@ private fun RecentCallRow(
           Box(
             modifier = Modifier
               .size(44.dp)
-              .clip(CircleShape)
+              .clip(if (isM3E) containerShape else CircleShape)
               .background(Color(0xFF4A80F6)),
             contentAlignment = Alignment.Center
           ) {
@@ -710,7 +1043,7 @@ private fun RecentCallRow(
           Box(
             modifier = Modifier
               .size(48.dp)
-              .clip(CircleShape)
+              .clip(if (isM3E) containerShape else CircleShape)
               .background(buttonBg)
               .clickable(onClick = onCallClick),
             contentAlignment = Alignment.Center
@@ -726,7 +1059,7 @@ private fun RecentCallRow(
           Box(
             modifier = Modifier
               .size(48.dp)
-              .clip(CircleShape)
+              .clip(if (isM3E) containerShape else CircleShape)
               .background(buttonBg)
               .clickable(onClick = onSmsClick),
             contentAlignment = Alignment.Center
@@ -742,7 +1075,7 @@ private fun RecentCallRow(
           Box(
             modifier = Modifier
               .size(48.dp)
-              .clip(CircleShape)
+              .clip(if (isM3E) containerShape else CircleShape)
               .background(buttonBg)
               .clickable(onClick = onDetailsClick),
             contentAlignment = Alignment.Center
@@ -760,3 +1093,36 @@ private fun RecentCallRow(
     }
   }
 }
+
+/** Round selection indicator shown instead of the call arrow while picking calls. */
+@Composable
+private fun SelectionCheckbox(isSelected: Boolean) {
+  Box(
+    modifier = Modifier
+      .size(22.dp)
+      .clip(CircleShape)
+      .background(
+        if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
+      )
+      .then(
+        if (isSelected) {
+          Modifier
+        } else {
+          Modifier.padding(2.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+        }
+      ),
+    contentAlignment = Alignment.Center
+  ) {
+    if (isSelected) {
+      Icon(
+        imageVector = Icons.Rounded.Check,
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.onPrimary,
+        modifier = Modifier.size(16.dp)
+      )
+    }
+  }
+}
+

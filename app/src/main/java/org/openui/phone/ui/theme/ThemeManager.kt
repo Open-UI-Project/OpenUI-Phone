@@ -20,12 +20,30 @@ enum class AppThemeMode(val title: String, val subtitle: String) {
   )
 }
 
+/**
+ * Surface effect applied on top of the theme (works for both themes).
+ * The two effects are mutually exclusive by construction: only one value can be
+ * active at a time, so "Blur" and "Liquid Glass" can never conflict.
+ */
+enum class AppSurfaceEffect {
+  /** Plain opaque theme surfaces (default). */
+  NONE,
+
+  /** Frosted blur of the content behind the surface (Haze Blur). */
+  BLUR,
+
+  /** iOS-style liquid glass: refraction, specular highlight, edge light. */
+  GLASS
+}
+
 object ThemeManager {
   private const val PREFS_NAME = "openui_theme_prefs"
   private const val KEY_THEME_MODE = "app_theme_mode"
   private const val KEY_MONET_OPENUI = "monet_openui"
   private const val KEY_MONET_M3E = "monet_m3e"
   private const val KEY_PILL_NAV = "pill_nav_m3e"
+  private const val KEY_CONTAINER_SHAPE = "m3e_container_shape"
+  private const val KEY_SURFACE_EFFECT = "app_surface_effect"
   private const val KEY_FONT_NAME = "custom_font_name"
   private const val FONT_FILE_NAME = "custom_font.ttf"
 
@@ -43,6 +61,14 @@ object ThemeManager {
   // "Плавающая панель" (elongated pill) for Material 3 Expressive bottom nav.
   private val _pillNavEnabled = MutableStateFlow(false)
   val pillNavEnabled = _pillNavEnabled.asStateFlow()
+
+  // Organic container shape used by Material 3 Expressive (avatars, buttons).
+  private val _containerShape = MutableStateFlow(M3EContainerShape.COOKIE_12)
+  val containerShape = _containerShape.asStateFlow()
+
+  // Blur / Liquid Glass surface effect, shared by both themes.
+  private val _surfaceEffect = MutableStateFlow(AppSurfaceEffect.NONE)
+  val surfaceEffect = _surfaceEffect.asStateFlow()
 
   // Bumped whenever the custom font is imported or removed so Compose can
   // recreate the FontFamily.
@@ -66,6 +92,22 @@ object ThemeManager {
       _monetOpenUi.value = prefs.getBoolean(KEY_MONET_OPENUI, false)
       _monetM3E.value = prefs.getBoolean(KEY_MONET_M3E, true)
       _pillNavEnabled.value = prefs.getBoolean(KEY_PILL_NAV, false)
+      _containerShape.value = try {
+        M3EContainerShape.valueOf(
+          prefs.getString(KEY_CONTAINER_SHAPE, M3EContainerShape.COOKIE_12.name)
+            ?: M3EContainerShape.COOKIE_12.name
+        )
+      } catch (_: Exception) {
+        M3EContainerShape.COOKIE_12
+      }
+      _surfaceEffect.value = try {
+        AppSurfaceEffect.valueOf(
+          prefs.getString(KEY_SURFACE_EFFECT, AppSurfaceEffect.NONE.name)
+            ?: AppSurfaceEffect.NONE.name
+        )
+      } catch (_: Exception) {
+        AppSurfaceEffect.NONE
+      }
     } catch (_: Exception) {}
   }
 
@@ -100,6 +142,24 @@ object ThemeManager {
     _pillNavEnabled.value = enabled
     try {
       prefs(context).edit().putBoolean(KEY_PILL_NAV, enabled).apply()
+    } catch (_: Exception) {}
+  }
+
+  fun setContainerShape(context: Context, shape: M3EContainerShape) {
+    _containerShape.value = shape
+    try {
+      prefs(context).edit().putString(KEY_CONTAINER_SHAPE, shape.name).apply()
+    } catch (_: Exception) {}
+  }
+
+  /**
+   * Sets the surface effect. Blur and Liquid Glass are mutually exclusive: the
+   * enum holds a single value, so enabling one always turns the other off.
+   */
+  fun setSurfaceEffect(context: Context, effect: AppSurfaceEffect) {
+    _surfaceEffect.value = effect
+    try {
+      prefs(context).edit().putString(KEY_SURFACE_EFFECT, effect.name).apply()
     } catch (_: Exception) {}
   }
 

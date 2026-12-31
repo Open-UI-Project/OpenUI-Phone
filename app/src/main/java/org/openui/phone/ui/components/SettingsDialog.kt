@@ -37,10 +37,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material3.Icon
@@ -81,6 +83,8 @@ import kotlinx.coroutines.withContext
 import org.openui.phone.BuildConfig
 import org.openui.phone.ui.theme.AppThemeMode
 import org.openui.phone.ui.theme.ThemeManager
+import org.openui.phone.ui.theme.appSurface
+import org.openui.phone.ui.theme.toComposeShape
 import org.openui.phone.util.AppBackgroundStore
 import org.openui.phone.util.AppBackgroundType
 import org.openui.phone.util.IconManager
@@ -102,7 +106,56 @@ fun SettingsDialog(onDismiss: () -> Unit) {
   var appearanceExpanded by remember { mutableStateOf(false) }
   var iconSectionExpanded by remember { mutableStateOf(false) }
   var updatesExpanded by remember { mutableStateOf(false) }
+  var backupExpanded by remember { mutableStateOf(false) }
+  var shapeSectionExpanded by remember { mutableStateOf(false) }
   val scope = rememberCoroutineScope()
+
+  val selectedContainerShape by ThemeManager.containerShape.collectAsState()
+
+  // "Create backup": the system file picker decides where the .backup file goes.
+  val backupCreator = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.CreateDocument(
+      org.openui.phone.util.BackupManager.MIME_TYPE
+    )
+  ) { uri ->
+    if (uri == null) return@rememberLauncherForActivityResult
+    scope.launch {
+      val ok = withContext(Dispatchers.IO) {
+        org.openui.phone.util.BackupManager.createBackup(context, uri)
+      }
+      Toast.makeText(
+        context,
+        if (ok) "Резервная копия сохранена" else "Не удалось создать резервную копию",
+        Toast.LENGTH_SHORT
+      ).show()
+    }
+  }
+
+  // "Restore": pick the .backup file, restore everything and relaunch the app.
+  val backupRestorer = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.OpenDocument()
+  ) { uri ->
+    if (uri == null) return@rememberLauncherForActivityResult
+    scope.launch {
+      val ok = withContext(Dispatchers.IO) {
+        org.openui.phone.util.BackupManager.restoreBackup(context, uri)
+      }
+      if (ok) {
+        Toast.makeText(
+          context,
+          "Данные восстановлены. Приложение перезапускается…",
+          Toast.LENGTH_SHORT
+        ).show()
+        org.openui.phone.util.BackupManager.restartApp(context)
+      } else {
+        Toast.makeText(
+          context,
+          "Не удалось восстановить: файл повреждён или не подходит",
+          Toast.LENGTH_LONG
+        ).show()
+      }
+    }
+  }
 
   val monetOpenUi by ThemeManager.monetOpenUi.collectAsState()
   val monetM3E by ThemeManager.monetM3E.collectAsState()
@@ -281,11 +334,52 @@ fun SettingsDialog(onDismiss: () -> Unit) {
             )
           }
 
+          Spacer(modifier = Modifier.height(8.dp))
+
+          val surfaceEffect by ThemeManager.surfaceEffect.collectAsState()
+          SettingsSwitchRow(
+            title = "Размытие",
+            subtitle = "Полупрозрачные панели с размытием содержимого под ними (Haze Blur). " +
+              "Работает в обеих темах. Взаимоисключающе с «Жидкое стекло».",
+            checked = surfaceEffect == org.openui.phone.ui.theme.AppSurfaceEffect.BLUR,
+            onCheckedChange = { enabled ->
+              ThemeManager.setSurfaceEffect(
+                context,
+                if (enabled) {
+                  org.openui.phone.ui.theme.AppSurfaceEffect.BLUR
+                } else {
+                  org.openui.phone.ui.theme.AppSurfaceEffect.NONE
+                }
+              )
+            },
+            modifier = Modifier.testTag("settings_blur_switch")
+          )
+
+          Spacer(modifier = Modifier.height(8.dp))
+
+          SettingsSwitchRow(
+            title = "Жидкое стекло",
+            subtitle = "Liquid Glass: преломление фона, блики и подсветка кромки " +
+              "(как в iOS). Работает в обеих темах. Взаимоисключающе с «Размытие».",
+            checked = surfaceEffect == org.openui.phone.ui.theme.AppSurfaceEffect.GLASS,
+            onCheckedChange = { enabled ->
+              ThemeManager.setSurfaceEffect(
+                context,
+                if (enabled) {
+                  org.openui.phone.ui.theme.AppSurfaceEffect.GLASS
+                } else {
+                  org.openui.phone.ui.theme.AppSurfaceEffect.NONE
+                }
+              )
+            },
+            modifier = Modifier.testTag("settings_glass_switch")
+          )
+
           if (isM3E) {
             Spacer(modifier = Modifier.height(8.dp))
             SettingsSwitchRow(
               title = "Плавающая панель",
-              subtitle = "Как островок в OpenUI, но намного более вытянутая. Доступно только для Material 3 Expressive.",
+              subtitle = "Нижняя навигация в виде плавающей капсулы Material 3 Expressive. Доступно только для Material 3 Expressive.",
               checked = pillNavEnabled,
               onCheckedChange = { ThemeManager.setPillNavEnabled(context, it) },
               modifier = Modifier.testTag("settings_pill_nav_switch")
@@ -373,6 +467,31 @@ fun SettingsDialog(onDismiss: () -> Unit) {
         }
 
         Spacer(modifier = Modifier.height(10.dp))
+
+        if (isM3E) {
+          SettingsSection(
+            icon = Icons.Rounded.Palette,
+            title = "Форма элементов",
+            expanded = shapeSectionExpanded,
+            onToggle = { shapeSectionExpanded = !shapeSectionExpanded },
+            cardBg = cardBg
+          ) {
+            Text(
+              text = "Форма Material 3 Expressive для аватаров, кнопок звонка, " +
+                "клавиатуры вызова и кнопки сброса: печенье, солнце, клевер, вспышка, капсула.",
+              fontSize = 11.sp,
+              lineHeight = 15.sp,
+              color = textMuted
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            ContainerShapePicker(
+              selected = selectedContainerShape,
+              onSelect = { ThemeManager.setContainerShape(context, it) }
+            )
+          }
+
+          Spacer(modifier = Modifier.height(10.dp))
+        }
 
         SettingsSection(
           icon = Icons.Rounded.Wallpaper,
@@ -479,6 +598,66 @@ fun SettingsDialog(onDismiss: () -> Unit) {
           Spacer(modifier = Modifier.height(6.dp))
           Text(
             text = "Текущая версия: v${BuildConfig.VERSION_NAME}",
+            fontSize = 11.sp,
+            color = textMuted
+          )
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        SettingsSection(
+          icon = Icons.Rounded.Backup,
+          title = "Резервное копирование",
+          expanded = backupExpanded,
+          onToggle = { backupExpanded = !backupExpanded },
+          cardBg = cardBg
+        ) {
+          Text(
+            text = "Файл .backup (несколько килобайт) сохраняет всё: тему, форму кнопок, " +
+              "фон приложения, свой шрифт, иконку, заблокированные номера, группы контактов, " +
+              "корзину, фото контактов, настройки и журнал вызовов. Файл остаётся у вас — " +
+              "приложение не отправляет его в сеть.",
+            fontSize = 11.sp,
+            lineHeight = 15.sp,
+            color = textMuted
+          )
+          Spacer(modifier = Modifier.height(10.dp))
+          OutlinedButton(
+            onClick = {
+              backupCreator.launch(org.openui.phone.util.BackupManager.suggestedFileName())
+            },
+            shape = RoundedCornerShape(20.dp),
+            modifier = Modifier
+              .fillMaxWidth()
+              .testTag("settings_backup_create")
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.Backup,
+              contentDescription = null,
+              modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Создать резервную копию")
+          }
+          Spacer(modifier = Modifier.height(8.dp))
+          OutlinedButton(
+            onClick = { backupRestorer.launch(arrayOf("*/*")) },
+            shape = RoundedCornerShape(20.dp),
+            modifier = Modifier
+              .fillMaxWidth()
+              .testTag("settings_backup_restore")
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.Restore,
+              contentDescription = null,
+              modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Восстановить из копии")
+          }
+          Spacer(modifier = Modifier.height(4.dp))
+          Text(
+            text = "После восстановления приложение перезапустится само.",
             fontSize = 11.sp,
             color = textMuted
           )
@@ -684,3 +863,73 @@ private fun decodeBackgroundBitmap(context: android.content.Context, uri: Uri): 
     null
   }
 }
+
+/**
+ * Material 3 Expressive organic container picker: the user chooses which
+ * MaterialShapes polygon is used for avatars and action buttons.
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun ContainerShapePicker(
+  selected: org.openui.phone.ui.theme.M3EContainerShape,
+  onSelect: (org.openui.phone.ui.theme.M3EContainerShape) -> Unit
+) {
+  val options = org.openui.phone.ui.theme.M3EContainerShape.entries
+  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    options.chunked(4).forEach { row ->
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+      ) {
+        row.forEach { option ->
+          val shape = option.toComposeShape()
+          val isSelected = option == selected
+          Column(
+            modifier = Modifier
+              .weight(1f)
+              .clip(RoundedCornerShape(16.dp))
+              .border(
+                width = if (isSelected) 2.dp else 1.dp,
+                color = if (isSelected) {
+                  MaterialTheme.colorScheme.primary
+                } else {
+                  MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                },
+                shape = RoundedCornerShape(16.dp)
+              )
+              .clickable { onSelect(option) }
+              .padding(vertical = 8.dp, horizontal = 4.dp)
+              .testTag("container_shape_${option.name}"),
+            horizontalAlignment = Alignment.CenterHorizontally
+          ) {
+            Box(
+              modifier = Modifier
+                .size(34.dp)
+                .clip(shape)
+                .background(
+                  if (isSelected) {
+                    MaterialTheme.colorScheme.primary
+                  } else {
+                    MaterialTheme.colorScheme.primaryContainer
+                  }
+                )
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+              text = option.title,
+              fontSize = 10.sp,
+              lineHeight = 12.sp,
+              maxLines = 2,
+              textAlign = TextAlign.Center,
+              color = MaterialTheme.colorScheme.onSurface
+            )
+          }
+        }
+        repeat(4 - row.size) {
+          Spacer(modifier = Modifier.weight(1f))
+        }
+      }
+    }
+  }
+}
+

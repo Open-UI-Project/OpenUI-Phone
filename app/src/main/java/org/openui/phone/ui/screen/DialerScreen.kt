@@ -89,6 +89,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import dev.chrisbanes.haze.hazeSource
 import org.openui.phone.R
 import org.openui.phone.model.DialerTab
 import org.openui.phone.ui.components.CallButton
@@ -122,6 +126,10 @@ fun DialerScreen(
   var isMenuExpanded by remember { mutableStateOf(false) }
   var showAboutDialog by remember { mutableStateOf(false) }
   var showSettingsDialog by remember { mutableStateOf(false) }
+  // True while calls are selected in Recents: the bottom navigation hides and
+  // the delete/cancel pill of the Recents screen takes its place.
+  var recentsSelectionActive by remember { mutableStateOf(false) }
+  val scope = androidx.compose.runtime.rememberCoroutineScope()
 
   val activeCallState by InCallManager.activeCall.collectAsStateWithLifecycle()
   var pendingAddNumber by remember { mutableStateOf<String?>(null) }
@@ -202,6 +210,10 @@ fun DialerScreen(
   }
 
   Box(modifier = modifier.fillMaxSize().background(backgroundColor)) {
+    val hazeState = dev.chrisbanes.haze.rememberHazeState()
+    androidx.compose.runtime.CompositionLocalProvider(
+      org.openui.phone.ui.theme.LocalHazeState provides hazeState
+    ) {
     Box(
       modifier = Modifier
         .fillMaxSize()
@@ -210,7 +222,8 @@ fun DialerScreen(
     Scaffold(
       modifier = Modifier
         .fillMaxSize()
-        .background(backgroundColor),
+        .background(backgroundColor)
+        .hazeSource(hazeState),
       containerColor = backgroundColor,
       contentWindowInsets = WindowInsets.safeDrawing,
       topBar = {
@@ -332,6 +345,7 @@ fun DialerScreen(
               bottomPadding = bottomUiPadding,
               onDigitClick = { digit -> viewModel.onDigitClick(digit, context) },
               onDigitLongClick = { digit, symbol -> viewModel.onDigitLongClick(digit, symbol, context) },
+              onNumberChange = { viewModel.setNumber(it) },
               onBackspaceClick = { viewModel.onBackspaceClick(context) },
               onBackspaceLongClick = { viewModel.onBackspaceLongClick(context) },
               onCallClick = { viewModel.onCallClick(context) }
@@ -352,14 +366,26 @@ fun DialerScreen(
               onRefresh = {
                 viewModel.loadCallLogs(context)
               },
+              onSelectionModeChange = { active -> recentsSelectionActive = active },
               onOpenContactCard = { contact ->
                 contactCard = org.openui.phone.ui.components.ContactCardTarget.View(contact)
               },
               onOpenUnknownCall = { call ->
-                contactCard = org.openui.phone.ui.components.ContactCardTarget.Unknown(
-                  number = call.number,
-                  callLogId = call.id
-                )
+                // SIM / eSIM contacts are not in ContactsProvider, so
+                // findContactForNumber() returns null and the call would open as
+                // "unknown number" (empty editor, no name/photo). Resolve it
+                // against the already loaded contact list first.
+                val known = contacts.firstOrNull { contact ->
+                  org.openui.phone.util.PhoneNumbers.matches(contact.number, call.number)
+                }
+                contactCard = if (known != null) {
+                  org.openui.phone.ui.components.ContactCardTarget.View(known)
+                } else {
+                  org.openui.phone.ui.components.ContactCardTarget.Unknown(
+                    number = call.number,
+                    callLogId = call.id
+                  )
+                }
               }
             )
           }
@@ -391,13 +417,19 @@ fun DialerScreen(
       }
     }
 
-    IslandNavigationBar(
-      selectedTab = selectedTab,
-      onTabSelected = { tab -> viewModel.selectTab(tab) },
-      modifier = Modifier
-        .align(Alignment.BottomCenter)
-        .onSizeChanged { navigationBarHeightPx = it.height }
-    )
+    AnimatedVisibility(
+      visible = !recentsSelectionActive,
+      enter = fadeIn(),
+      exit = fadeOut(),
+      modifier = Modifier.align(Alignment.BottomCenter)
+    ) {
+      IslandNavigationBar(
+        selectedTab = selectedTab,
+        onTabSelected = { tab -> viewModel.selectTab(tab) },
+        modifier = Modifier
+          .onSizeChanged { navigationBarHeightPx = it.height }
+      )
+    }
     }
 
     AnimatedContent(
@@ -499,6 +531,12 @@ fun DialerScreen(
                   org.openui.phone.util.SmsHelper.openSmsConversation(context, target.number)
                 },
                 onAddToContacts = { pendingAddNumber = target.number },
+                onEdit = {
+                  contactCard = org.openui.phone.ui.components.ContactCardTarget.Edit(
+                    contact = null,
+                    initialNumber = target.number
+                  )
+                },
                 onDeleteFromLog = {
                   target.callLogId?.let { id ->
                     try {
@@ -606,6 +644,7 @@ fun DialerScreen(
         onDismiss = { showSettingsDialog = false }
       )
     }
+    }
   }
 }
 
@@ -616,6 +655,7 @@ private fun DialpadContent(
   bottomPadding: Dp,
   onDigitClick: (String) -> Unit,
   onDigitLongClick: (digit: String, symbol: String) -> Unit,
+  onNumberChange: (String) -> Unit,
   onBackspaceClick: () -> Unit,
   onBackspaceLongClick: () -> Unit,
   onCallClick: () -> Unit,
@@ -624,6 +664,14 @@ private fun DialpadContent(
   val context = LocalContext.current
   val view = androidx.compose.ui.platform.LocalView.current
   val haptic = LocalHapticFeedback.current
+  val dialpadIsM3E = LocalAppThemeMode.current == AppThemeMode.MATERIAL_3_EXPRESSIVE
+  // Material 3 Expressive paints the SMS / backspace actions with the organic
+  // container shape chosen in the settings; OpenUI keeps plain circles.
+  val actionShape = if (dialpadIsM3E) {
+    org.openui.phone.ui.theme.rememberAppContainerShape()
+  } else {
+    CircleShape
+  }
 
   Column(
     modifier = modifier.fillMaxSize(),
@@ -636,7 +684,7 @@ private fun DialpadContent(
         .weight(1f),
       contentAlignment = Alignment.BottomCenter
     ) {
-      NumberDisplayArea(number = number)
+      NumberDisplayArea(number = number, onNumberChange = onNumberChange)
     }
 
     Spacer(modifier = Modifier.height(10.dp))
@@ -686,7 +734,7 @@ private fun DialpadContent(
                   scaleX = smsScale
                   scaleY = smsScale
                 }
-                .clip(CircleShape)
+                .clip(actionShape)
                 .background(smsBgColor)
                 .clickable(
                   interactionSource = smsInteractionSource,
@@ -735,7 +783,7 @@ private fun DialpadContent(
                   scaleX = backspaceScale
                   scaleY = backspaceScale
                 }
-                .clip(CircleShape)
+                .clip(actionShape)
                 .background(backspaceBg)
                 .combinedClickable(
                   interactionSource = backspaceInteractionSource,

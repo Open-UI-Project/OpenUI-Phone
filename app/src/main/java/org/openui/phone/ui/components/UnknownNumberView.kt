@@ -20,6 +20,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.Share
@@ -37,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -59,6 +61,7 @@ fun UnknownNumberView(
   onCall: () -> Unit,
   onMessage: () -> Unit,
   onAddToContacts: () -> Unit,
+  onEdit: () -> Unit = onAddToContacts,
   onDeleteFromLog: () -> Unit,
   modifier: Modifier = Modifier
 ) {
@@ -96,6 +99,17 @@ fun UnknownNumberView(
           )
         }
         Spacer(modifier = Modifier.weight(1f))
+        // Pencil in the top-right corner: opens the contact editor for this number.
+        IconButton(
+          onClick = onEdit,
+          modifier = Modifier.testTag("unknown_number_edit")
+        ) {
+          Icon(
+            imageVector = Icons.Rounded.Edit,
+            contentDescription = "Редактировать контакт",
+            tint = MaterialTheme.colorScheme.onBackground
+          )
+        }
       }
 
       Column(

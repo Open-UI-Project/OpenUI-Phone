@@ -19,6 +19,7 @@ import org.openui.phone.model.CallStatus
 import org.openui.phone.model.ContactItem
 import org.openui.phone.model.DialerTab
 import org.openui.phone.model.RecentCall
+import org.openui.phone.util.PhoneNumbers
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -105,15 +106,14 @@ class DialerViewModel : ViewModel() {
         val nowCal = Calendar.getInstance()
         val yesterdayCal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }
 
-        val contactsMap = mutableMapOf<String, String>()
+        // Contacts are keyed by the canonical form of the number, so 8XXXXXXXXXX,
+        // +7XXXXXXXXXX and XXXXXXXXXX (and any formatting) resolve to the same person.
+        val contactsMap = mutableMapOf<String, ContactItem>()
         for (c in _contacts.value) {
-          val clean = c.number.filter { it.isDigit() || it == '+' }
-          if (clean.isNotBlank()) {
-            contactsMap[clean] = c.name
-            if (clean.length >= 7) {
-              contactsMap[clean.takeLast(7)] = c.name
-            }
-          }
+          val canonical = PhoneNumbers.canonical(c.number)
+          if (canonical.isNotBlank()) contactsMap[canonical] = c
+          val nine = PhoneNumbers.nineKey(c.number)
+          if (nine != null) contactsMap["9:$nine"] = c
         }
 
         val lookupCache = mutableMapOf<String, Pair<String?, String?>>()
@@ -135,50 +135,63 @@ class DialerViewModel : ViewModel() {
             val cleanNum = number.filter { it.isDigit() || it == '+' }
 
             if ((name.isNullOrBlank() || name == number) && number.isNotBlank()) {
-              if (contactsMap.containsKey(cleanNum)) {
-                name = contactsMap[cleanNum]
-              } else if (cleanNum.length >= 7 && contactsMap.containsKey(cleanNum.takeLast(7))) {
-                name = contactsMap[cleanNum.takeLast(7)]
+              val matched = contactsMap[PhoneNumbers.canonical(number)]
+                ?: PhoneNumbers.nineKey(number)?.let { contactsMap["9:$it"] }
+              if (matched != null) {
+                name = matched.name
+                photoUri = matched.photoUri
               }
             }
 
             if ((name.isNullOrBlank() || name == number) && number.isNotBlank()) {
-              if (lookupCache.containsKey(number)) {
-                val cached = lookupCache[number]
+              if (lookupCache.containsKey(cleanNum)) {
+                val cached = lookupCache[cleanNum]
                 if (cached?.first != null) {
                   name = cached.first
                   photoUri = cached.second
                 }
               } else {
                 try {
-                  val lookupUri = Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(number))
-                  val lookupCursor = context.contentResolver.query(
-                    lookupUri,
-                    arrayOf(
-                      ContactsContract.PhoneLookup.DISPLAY_NAME,
-                      ContactsContract.PhoneLookup.PHOTO_URI
-                    ),
-                    null,
-                    null,
-                    null
-                  )
-                  lookupCursor?.use { lc ->
-                    if (lc.moveToFirst()) {
-                      val dNameIdx = lc.getColumnIndex(ContactsContract.PhoneLookup.DISPLAY_NAME)
-                      val pUriIdx = lc.getColumnIndex(ContactsContract.PhoneLookup.PHOTO_URI)
-                      val resolved = if (dNameIdx >= 0) lc.getString(dNameIdx) else null
-                      val photo = if (pUriIdx >= 0) lc.getString(pUriIdx) else null
-                      lookupCache[number] = Pair(resolved, photo)
-                      if (!resolved.isNullOrBlank()) {
-                        name = resolved
-                        photoUri = photo
+                  // The system provider only matches the exact stored format, so
+                  // every common spelling of the same number is tried in turn.
+                  var resolved: String? = null
+                  var resolvedPhoto: String? = null
+                  for (variant in PhoneNumbers.lookupVariants(number)) {
+                    val lookupUri = Uri.withAppendedPath(
+                      ContactsContract.PhoneLookup.CONTENT_FILTER_URI,
+                      Uri.encode(variant)
+                    )
+                    val lookupCursor = context.contentResolver.query(
+                      lookupUri,
+                      arrayOf(
+                        ContactsContract.PhoneLookup.DISPLAY_NAME,
+                        ContactsContract.PhoneLookup.PHOTO_URI
+                      ),
+                      null,
+                      null,
+                      null
+                    )
+                    lookupCursor?.use { lc ->
+                      if (lc.moveToFirst()) {
+                        val dNameIdx = lc.getColumnIndex(ContactsContract.PhoneLookup.DISPLAY_NAME)
+                        val pUriIdx = lc.getColumnIndex(ContactsContract.PhoneLookup.PHOTO_URI)
+                        val candidateName = if (dNameIdx >= 0) lc.getString(dNameIdx) else null
+                        val candidatePhoto = if (pUriIdx >= 0) lc.getString(pUriIdx) else null
+                        if (!candidateName.isNullOrBlank()) {
+                          resolved = candidateName
+                          resolvedPhoto = candidatePhoto
+                        }
                       }
-                    } else {
-                      lookupCache[number] = Pair(null, null)
                     }
+                    if (resolved != null) break
+                  }
+                  lookupCache[cleanNum] = Pair(resolved, resolvedPhoto)
+                  if (resolved != null) {
+                    name = resolved
+                    photoUri = resolvedPhoto
                   }
                 } catch (_: Exception) {
-                  lookupCache[number] = Pair(null, null)
+                  lookupCache[cleanNum] = Pair(null, null)
                 }
               }
             }
@@ -232,7 +245,11 @@ class DialerViewModel : ViewModel() {
         val groupedList = mutableListOf<RecentCall>()
         for (call in rawList) {
           val last = groupedList.lastOrNull()
-          if (last != null && last.number == call.number && last.dateGroup == call.dateGroup && last.number.isNotBlank()) {
+          if (last != null &&
+            last.dateGroup == call.dateGroup &&
+            last.number.isNotBlank() &&
+            PhoneNumbers.matches(last.number, call.number)
+          ) {
             groupedList[groupedList.size - 1] = last.copy(count = last.count + 1)
           } else {
             groupedList.add(call)
@@ -331,6 +348,16 @@ class DialerViewModel : ViewModel() {
         loadCallLogs(context)
       } catch (_: Exception) {}
     }
+  }
+
+  /**
+   * Replaces the whole dialed number. Used by the system text selection menu on
+   * the number field (paste, cut, delete) — the value is sanitized so a number
+   * copied from a messenger ("+7 (999) 123-45-67") becomes "+79991234567".
+   */
+  fun setNumber(number: String) {
+    val sanitized = number.filter { it.isDigit() || it == '+' || it == '*' || it == '#' }
+    _rawNumber.value = sanitized.take(30)
   }
 
   fun onDigitClick(digit: String, context: Context? = null) {

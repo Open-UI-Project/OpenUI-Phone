@@ -110,6 +110,7 @@ import org.openui.phone.ui.theme.LightBackground
 import org.openui.phone.ui.theme.LocalAppThemeMode
 import org.openui.phone.ui.theme.PureBlackBackground
 import org.openui.phone.util.ContactGroupsStore
+import org.openui.phone.ui.theme.appSurface
 import org.openui.phone.util.ContactTrashStore
 import org.openui.phone.util.LocalContactGroup
 import org.openui.phone.util.SmsHelper
@@ -609,6 +610,13 @@ private fun MainContactsView(
   onOpenDetails: (ContactItem) -> Unit
 ) {
   val context = LocalContext.current
+  // Material 3 Expressive: tiles use the organic container shape chosen in
+  // Settings → «Форма элементов»; OpenUI keeps plain circles.
+  val tileShape: androidx.compose.ui.graphics.Shape = if (isM3E) {
+    org.openui.phone.ui.theme.rememberAppContainerShape()
+  } else {
+    CircleShape
+  }
   var isMenuExpanded by remember { mutableStateOf(false) }
   var isStorageMenuExpanded by remember { mutableStateOf(false) }
 
@@ -799,6 +807,21 @@ private fun MainContactsView(
             }
           )
           DropdownMenuItem(
+            leadingIcon = {
+              Icon(
+                imageVector = Icons.Rounded.Delete,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.error,
+                modifier = Modifier.size(20.dp)
+              )
+            },
+            text = { Text("Корзина", color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp) },
+            onClick = {
+              isMenuExpanded = false
+              onNavigateTrash()
+            }
+          )
+          DropdownMenuItem(
             text = { Text(stringResource(R.string.menu_set_default), color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp) },
             onClick = {
               isMenuExpanded = false
@@ -876,7 +899,7 @@ private fun MainContactsView(
             Box(
               modifier = Modifier
                 .size(40.dp)
-                .clip(if (isM3E) RoundedCornerShape(12.dp) else CircleShape)
+                .clip(tileShape)
                 .background(Color(0xFFFFB800)),
               contentAlignment = Alignment.Center
             ) {
@@ -922,7 +945,7 @@ private fun MainContactsView(
             Box(
               modifier = Modifier
                 .size(40.dp)
-                .clip(if (isM3E) RoundedCornerShape(12.dp) else CircleShape)
+                .clip(tileShape)
                 .background(iconCircleBg),
               contentAlignment = Alignment.Center
             ) {
@@ -939,52 +962,6 @@ private fun MainContactsView(
             Column(modifier = Modifier.weight(1f)) {
               Text(
                 text = "Группы контактов",
-                color = MaterialTheme.colorScheme.onBackground,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.SemiBold
-              )
-            }
-
-            Icon(
-              imageVector = Icons.Rounded.ChevronRight,
-              contentDescription = null,
-              tint = textMuted,
-              modifier = Modifier.size(20.dp)
-            )
-          }
-        }
-
-        item(key = "tile_trash") {
-          Row(
-            modifier = Modifier
-              .fillMaxWidth()
-              .clip(cardShape)
-              .background(cardBg)
-              .clickable(onClick = onNavigateTrash)
-              .padding(horizontal = 16.dp, vertical = 14.dp)
-              .testTag("contacts_tile_trash"),
-            verticalAlignment = Alignment.CenterVertically
-          ) {
-            Box(
-              modifier = Modifier
-                .size(40.dp)
-                .clip(if (isM3E) RoundedCornerShape(12.dp) else CircleShape)
-                .background(MaterialTheme.colorScheme.error.copy(alpha = 0.15f)),
-              contentAlignment = Alignment.Center
-            ) {
-              Icon(
-                imageVector = Icons.Rounded.Delete,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.error,
-                modifier = Modifier.size(22.dp)
-              )
-            }
-
-            Spacer(modifier = Modifier.width(14.dp))
-
-            Column(modifier = Modifier.weight(1f)) {
-              Text(
-                text = "Корзина",
                 color = MaterialTheme.colorScheme.onBackground,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.SemiBold

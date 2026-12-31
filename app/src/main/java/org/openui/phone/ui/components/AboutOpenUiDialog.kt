@@ -269,6 +269,30 @@ fun AboutOpenUiDialog(
 
           Spacer(modifier = Modifier.height(10.dp))
 
+          // Apache-2.0 attribution for the Haze library (blur / liquid glass).
+          val hazeUrl = "https://github.com/chrisbanes"
+          Text(
+            text = "Эффекты «Размытие» и «Жидкое стекло» построены на библиотеке Haze " +
+              "(Apache License 2.0) © Chris Banes — github.com/chrisbanes",
+            fontSize = 11.sp,
+            lineHeight = 15.sp,
+            color = textMuted,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 8.dp)
+              .clickable {
+                try {
+                  val intent = Intent(Intent.ACTION_VIEW, Uri.parse(hazeUrl)).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                  }
+                  context.startActivity(intent)
+                } catch (_: Exception) {}
+              }
+          )
+
+          Spacer(modifier = Modifier.height(10.dp))
+
           TextButton(
             onClick = onDismiss,
             modifier = Modifier.fillMaxWidth()

@@ -106,7 +106,9 @@ private fun DialpadTouchCell(
       .size(width = if (isM3E) 88.dp else 104.dp, height = 76.dp)
       .combinedClickable(
         interactionSource = interactionSource,
-        indication = ripple(color = MaterialTheme.colorScheme.onBackground),
+        // No stock ripple: it is drawn as a square over the whole touch cell.
+        // The circular highlight below is animated around the digit itself.
+        indication = null,
         onClick = {
           view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
           onClick(item.digit)

@@ -89,20 +89,36 @@ fun ContactEditView(
   }
   var pickedPhoto by remember(contactId) { mutableStateOf<Uri?>(null) }
   var removePhoto by remember(contactId) { mutableStateOf(false) }
+  // A contact that is not in the ContactsProvider (SIM / eSIM phone book entry,
+  // or a freshly created row that is not aggregated yet).
+  var isSimContact by remember(contactId) { mutableStateOf(false) }
 
   LaunchedEffect(contactId) {
     if (contactId <= 0L) return@LaunchedEffect
     val loaded = withContext(Dispatchers.IO) { ContactsRepository.loadDetails(context, contactId) }
     details = loaded
-    if (!initialized && loaded != null) {
-      givenName = loaded.givenName
-      familyName = loaded.familyName
+    if (initialized) return@LaunchedEffect
+
+    if (loaded != null) {
+      val fallbackParts = contact?.name.orEmpty().trim().split(" ")
+        .filter { it.isNotBlank() }
+      givenName = loaded.givenName.ifBlank { fallbackParts.firstOrNull().orEmpty() }
+      familyName = loaded.familyName.ifBlank { fallbackParts.drop(1).joinToString(" ") }
       email = loaded.email
       phones = if (loaded.phones.isEmpty()) {
         listOf(ContactPhoneDraft(number = contact?.number.orEmpty()))
       } else {
         loaded.phones.map { ContactPhoneDraft(it.dataId, it.number, it.label) }
       }
+      initialized = true
+    } else if (contact != null) {
+      // Not found in the provider — it lives on the SIM card (ADN), so fill the
+      // form from the list entry instead of showing an empty editor.
+      isSimContact = true
+      val parts = contact.name.trim().split(" ").filter { it.isNotBlank() }
+      givenName = parts.firstOrNull().orEmpty()
+      familyName = parts.drop(1).joinToString(" ")
+      phones = listOf(ContactPhoneDraft(number = contact.number))
       initialized = true
     }
   }
@@ -169,6 +185,45 @@ fun ContactEditView(
 
     // Contact stored on SIM/eSIM: update it through the SIM phone book.
     var updatedOnSim = false
+    if (isSimContact) {
+      val newNumber = cleanPhones.firstOrNull()?.number ?: contact.number
+      updatedOnSim = SimContactsStore.update(
+        context,
+        oldNumber = contact.number,
+        newNumber = newNumber,
+        name = fullName.ifBlank { contact.name }
+      )
+      if (updatedOnSim) {
+        photoBytes?.let { AppContactPhotoStore.save(context, newNumber, it) }
+        Toast.makeText(context, "Сохранено на SIM", Toast.LENGTH_LONG).show()
+        onSaved()
+        return
+      }
+      // The SIM refused the write — keep the data as a normal local contact so
+      // nothing the user typed is lost.
+      val created = ContactsRepository.createContact(
+        context = context,
+        givenName = givenName,
+        familyName = familyName,
+        phones = cleanPhones.map { it.number },
+        email = email,
+        photoBytes = photoBytes,
+        storage = ContactsStorage.DEVICE
+      )
+      val savedLocally = created != org.openui.phone.repository.CreateContactResult.FAILED
+      Toast.makeText(
+        context,
+        if (savedLocally) {
+          "SIM отклонила запись — контакт сохранён в памяти телефона"
+        } else {
+          "Не удалось сохранить контакт"
+        },
+        Toast.LENGTH_LONG
+      ).show()
+      if (savedLocally) onSaved()
+      return
+    }
+
     if (storage == ContactsStorage.SIM) {
       val oldNumber = details?.phones?.firstOrNull()?.number.orEmpty()
       val newNumber = cleanPhones.firstOrNull()?.number ?: oldNumber

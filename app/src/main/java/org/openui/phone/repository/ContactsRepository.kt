@@ -544,19 +544,23 @@ object ContactsRepository {
     if (digits.isEmpty()) return null
 
     try {
-      val uri = Uri.withAppendedPath(
-        ContactsContract.PhoneLookup.CONTENT_FILTER_URI,
-        Uri.encode(number)
-      )
-      context.contentResolver.query(
-        uri,
-        arrayOf(ContactsContract.PhoneLookup._ID),
-        null,
-        null,
-        null
-      )?.use { cursor ->
-        if (cursor.moveToFirst()) {
-          loadContactItem(context, cursor.getLong(0))?.let { return it }
+      // Every common spelling of the number is tried, because ContactsProvider
+      // only matches the exact string that is stored in the phone book.
+      for (variant in org.openui.phone.util.PhoneNumbers.lookupVariants(number)) {
+        val uri = Uri.withAppendedPath(
+          ContactsContract.PhoneLookup.CONTENT_FILTER_URI,
+          Uri.encode(variant)
+        )
+        context.contentResolver.query(
+          uri,
+          arrayOf(ContactsContract.PhoneLookup._ID),
+          null,
+          null,
+          null
+        )?.use { cursor ->
+          if (cursor.moveToFirst()) {
+            loadContactItem(context, cursor.getLong(0))?.let { return it }
+          }
         }
       }
     } catch (_: Exception) {}
@@ -570,11 +574,9 @@ object ContactsRepository {
         null
       )?.use { cursor ->
         while (cursor.moveToNext()) {
-          val candidate = cursor.getString(1)?.filter { it.isDigit() }
+          val candidate = cursor.getString(1)
           if (candidate.isNullOrEmpty()) continue
-          val matches = candidate == digits ||
-            (candidate.length >= 7 && digits.length >= 7 && candidate.endsWith(digits.takeLast(7)))
-          if (matches) {
+          if (org.openui.phone.util.PhoneNumbers.matches(candidate, number)) {
             loadContactItem(context, cursor.getLong(0))?.let { return it }
           }
         }

@@ -1,18 +1,103 @@
-*.iml
-.gradle
-.kotlin
-/local.properties
-/.idea/caches
-/.idea/libraries
-/.idea/modules.xml
-/.idea/workspace.xml
-/.idea/navEditor.xml
-/.idea/assetWizardSettings.xml
-.DS_Store
-/build
-/captures
-.externalNativeBuild
-.cxx
+# ---------------------------------------------------------------------------
+# Gradle / Kotlin / Android build output
+# ---------------------------------------------------------------------------
+.gradle/
+.kotlin/
+build/
+*/build/
+**/build/
+captures/
+.cxx/
+.externalNativeBuild/
+*.hprof
+
+# ---------------------------------------------------------------------------
+# Compiled Android artifacts (APK / AAB / bundles / alignment / signatures)
+# ---------------------------------------------------------------------------
+*.apk
+*.aab
+*.ap_
+*.apk.sha1
+*.apk.idsig
+*.aab.sha1
+*.dex
+*.class
+*-aligned.apk
+*-unsigned.apk
+*-signed.apk
+*.idsig
+output-metadata.json
+
+# ---------------------------------------------------------------------------
+# Signing keys & secrets (NEVER commit)
+# ---------------------------------------------------------------------------
+*.keystore
+*.keystore.*
+*.jks
+*.p12
+*.pfx
+*.pem
+*.key
+*.bks
+release.keystore
+release.keystore.bak
+release.jks
+my-upload-key.jks
+debug.keystore
+keystore.properties
+signing.properties
+secrets.properties
 local.properties
 .env
-debug.keystore
+.env.*
+*.env
+
+# ---------------------------------------------------------------------------
+# Google Services / Firebase config
+# ---------------------------------------------------------------------------
+google-services.json
+GoogleService-Info.plist
+
+# ---------------------------------------------------------------------------
+# IDEs & editors
+# ---------------------------------------------------------------------------
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+*.code-workspace
+.settings/
+.project
+.classpath
+*.sublime-project
+*.sublime-workspace
+nbproject/
+
+# ---------------------------------------------------------------------------
+# Logs & temporary / backup files
+# ---------------------------------------------------------------------------
+*.log
+*~
+*.bak
+*.orig
+*.rej
+*.swp
+*.swo
+.*.sw?
+*.tmp
+*.temp
+*.pid
+
+# ---------------------------------------------------------------------------
+# OS junk
+# ---------------------------------------------------------------------------
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+*.lnk

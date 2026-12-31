@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -52,6 +53,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.openui.phone.model.DialerTab
+import org.openui.phone.ui.theme.appSurface
+import org.openui.phone.ui.theme.AppSurfaceEffect
+import org.openui.phone.ui.theme.appSurfaceEffect
 import org.openui.phone.ui.theme.AppThemeMode
 import org.openui.phone.ui.theme.LocalAppThemeMode
 import org.openui.phone.ui.theme.ThemeManager
@@ -65,19 +69,12 @@ fun IslandNavigationBar(
   val themeMode = LocalAppThemeMode.current
   val pillNavEnabled by ThemeManager.pillNavEnabled.collectAsState()
   if (themeMode == AppThemeMode.MATERIAL_3_EXPRESSIVE) {
-    if (pillNavEnabled) {
-      M3ExpressiveFloatingPillBar(
-        selectedTab = selectedTab,
-        onTabSelected = onTabSelected,
-        modifier = modifier
-      )
-    } else {
-      M3ExpressiveNavigationBar(
-        selectedTab = selectedTab,
-        onTabSelected = onTabSelected,
-        modifier = modifier
-      )
-    }
+    M3ExpressiveFloatingPillBar(
+      selectedTab = selectedTab,
+      onTabSelected = onTabSelected,
+      compact = pillNavEnabled,
+      modifier = modifier
+    )
   } else {
     OpenUiIslandNavigationBar(
       selectedTab = selectedTab,
@@ -88,15 +85,29 @@ fun IslandNavigationBar(
 }
 
 /**
- * Optional M3 Expressive "floating panel" — like the OpenUI island, but much
- * more elongated (fills the width) and using Material You colors.
+ * Material 3 Expressive bottom navigation.
+ *
+ * @param compact when false the stock Material 3 [NavigationBar] is used
+ * (default, switch "Плавающая панель" is off); when true the elongated
+ * floating capsule dock is drawn instead.
  */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun M3ExpressiveFloatingPillBar(
   selectedTab: DialerTab,
   onTabSelected: (DialerTab) -> Unit,
+  compact: Boolean,
   modifier: Modifier = Modifier
 ) {
+  if (!compact) {
+    M3ExpressiveNavigationBar(
+      selectedTab = selectedTab,
+      onTabSelected = onTabSelected,
+      modifier = modifier
+    )
+    return
+  }
+
   val view = androidx.compose.ui.platform.LocalView.current
   val tabs = listOf(DialerTab.DIALPAD, DialerTab.RECENTS, DialerTab.CONTACTS)
   val shape = RoundedCornerShape(36.dp)
@@ -114,8 +125,11 @@ private fun M3ExpressiveFloatingPillBar(
         .padding(horizontal = 10.dp)
         .shadow(elevation = 10.dp, shape = shape, clip = false)
         .height(66.dp)
-        .clip(shape)
-        .background(color = MaterialTheme.colorScheme.surfaceContainerHigh)
+        .appSurface(
+          shape = shape,
+          color = MaterialTheme.colorScheme.surfaceContainerHigh,
+          edge = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f)
+        )
         .padding(horizontal = 8.dp, vertical = 6.dp),
       horizontalArrangement = Arrangement.spacedBy(6.dp),
       verticalAlignment = Alignment.CenterVertically
@@ -161,7 +175,9 @@ private fun M3ExpressiveFloatingPillBar(
             text = title,
             color = contentColor,
             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-            fontSize = 12.sp
+            fontSize = 12.sp,
+            maxLines = 1,
+            softWrap = false
           )
         }
       }
@@ -178,10 +194,26 @@ private fun M3ExpressiveNavigationBar(
   val view = androidx.compose.ui.platform.LocalView.current
   val tabs = listOf(DialerTab.DIALPAD, DialerTab.RECENTS, DialerTab.CONTACTS)
 
+  val effect = org.openui.phone.ui.theme.rememberAppSurfaceEffect()
   NavigationBar(
-    modifier = modifier,
-    containerColor = MaterialTheme.colorScheme.surfaceContainer,
-    tonalElevation = 4.dp
+    modifier = modifier
+      .then(
+        if (effect == org.openui.phone.ui.theme.AppSurfaceEffect.NONE) {
+          Modifier
+        } else {
+          Modifier.appSurface(
+            shape = androidx.compose.ui.graphics.RectangleShape,
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            edge = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f)
+          )
+        }
+      ),
+    containerColor = if (effect == org.openui.phone.ui.theme.AppSurfaceEffect.NONE) {
+      MaterialTheme.colorScheme.surfaceContainer
+    } else {
+      Color.Transparent
+    },
+    tonalElevation = if (effect == org.openui.phone.ui.theme.AppSurfaceEffect.NONE) 4.dp else 0.dp
   ) {
     tabs.forEach { tab ->
       val isSelected = selectedTab == tab
@@ -247,7 +279,7 @@ private fun OpenUiIslandNavigationBar(
         .widthIn(min = 250.dp, max = 280.dp)
         .height(58.dp)
         .clip(shape)
-        .background(color = islandBg)
+        .appSurface(shape = shape, color = islandBg, edge = Color(0x33FFFFFF))
         .padding(horizontal = 6.dp, vertical = 4.dp),
       horizontalArrangement = Arrangement.SpaceEvenly,
       verticalAlignment = Alignment.CenterVertically

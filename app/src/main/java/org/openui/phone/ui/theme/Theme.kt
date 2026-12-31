@@ -234,6 +234,10 @@ private fun AppWallpaper(file: File, type: AppBackgroundType) {
   }
 }
 
+@OptIn(
+  ExperimentalTextApi::class,
+  androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class
+)
 @Composable
 fun MyApplicationTheme(
   darkTheme: Boolean = isSystemInDarkTheme(),
@@ -261,6 +265,7 @@ fun MyApplicationTheme(
   val customFontFamily = rememberCustomFontFamily()
   val typography = remember(customFontFamily) { appTypography(customFontFamily) }
   val baseTextStyle = LocalTextStyle.current
+  val m3eShapes = remember { expressiveShapes() }
 
   CompositionLocalProvider(
     LocalAppThemeMode provides themeMode,
@@ -277,7 +282,20 @@ fun MyApplicationTheme(
       if (backgroundFile != null) {
         AppWallpaper(backgroundFile, backgroundType)
       }
-      MaterialTheme(colorScheme = colorScheme, typography = typography, content = content)
+      // Material 3 Expressive gets the real expressive theme: bouncy spring
+      // physics (MotionScheme.expressive) and the M3E shape scale. The OpenUI
+      // Project Style branch stays on the classic MaterialTheme untouched.
+      if (themeMode == AppThemeMode.MATERIAL_3_EXPRESSIVE) {
+        androidx.compose.material3.MaterialExpressiveTheme(
+          colorScheme = colorScheme,
+          motionScheme = androidx.compose.material3.MotionScheme.expressive(),
+          shapes = m3eShapes,
+          typography = typography,
+          content = content
+        )
+      } else {
+        MaterialTheme(colorScheme = colorScheme, typography = typography, content = content)
+      }
     }
   }
 }

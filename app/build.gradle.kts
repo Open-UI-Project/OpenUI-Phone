@@ -5,14 +5,14 @@ plugins {
 
 android {
   namespace = "org.openui.phone"
-  compileSdk { version = release(36) { minorApiLevel = 1 } }
+  compileSdk { version = release(37) }
 
   defaultConfig {
     applicationId = "org.openui.phone"
     minSdk = 24
     targetSdk = 36
-    versionCode = 5
-    versionName = "3.0.0"
+    versionCode = 6
+    versionName = "3.0.1"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -84,6 +84,12 @@ dependencies {
   implementation(libs.androidx.compose.material.icons.core)
   implementation(libs.androidx.compose.material.icons.extended)
   implementation(libs.androidx.compose.material3)
+  implementation(libs.androidx.graphics.shapes)
+  implementation(libs.haze)
+  implementation(libs.haze.blur)
+  implementation(libs.haze.blur.material3)
+  implementation(libs.haze.glass)
+  implementation(libs.haze.glass.material3)
   implementation(libs.androidx.compose.ui)
   implementation(libs.androidx.compose.ui.graphics)
   implementation(libs.androidx.compose.ui.tooling.preview)
