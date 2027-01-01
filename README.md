@@ -10,6 +10,16 @@
   Разработано в рамках экосистемы <b><a href="https://github.com/Open-UI-Project">Open UI Project</a></b>.
 </p>
 
+<p align="center">
+  <a href="https://github.com/Open-UI-Project/OpenUI-Phone/releases">
+    <img src="badge_github.png" alt="Get it on GitHub" height="52">
+  </a>
+  &nbsp;&nbsp;
+  <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/Open-UI-Project/OpenUI-Phone">
+    <img src="badge_obtainium.png" alt="Get it on Obtainium" height="52">
+  </a>
+</p>
+
 ---
 
 ## 🇷🇺 Русский язык
@@ -35,7 +45,7 @@
 - ⚡ **Плавная работа интерфейса**: Оптимизированный рендеринг списков с индивидуальными ключами `LazyColumn` — больше никаких рывков при скролле и раскрытии контактных записей.
 - 📞 **Telecom API & InCallService**: Полноценный встроенный экран входящего/активного вызова с поддержкой громкой связи, отключения микрофона, набора DTMF-кодов и фоновых уведомлений.
 - 🎨 **Адаптивная тема**: Автоматическое переключение между светлой и темной темами One UI.
-- ℹ️ **Диалог "О программе"**: Включает официальный логотип Open UI Project, актуальную версию v2.0.1 и ссылки на сообщество.
+- ℹ️ **Диалог "О программе"**: Включает официальный логотип Open UI Project, актуальную версию v3.0.2 и ссылки на сообщество.
 
 ---
 
@@ -62,7 +72,7 @@ Designed as a completely independent, clean, and open-source solution free of pr
 - ⚡ **Butter-Smooth Performance**: LazyColumn item keying for jank-free scrolling and effortless card expansion.
 - 📞 **InCallService & Telecom API**: Fully featured in-call UI supporting speakerphone, mute, DTMF keypad, and notification management.
 - 🎨 **One UI Dark & Light Theme**: Seamless adaptation to system dark/light modes.
-- ℹ️ **About Dialog**: Features the official Open UI Project branding, version v2.0.1 badge, and GitHub links.
+- ℹ️ **About Dialog**: Features the official Open UI Project branding, version v3.0.2 badge, and GitHub links.
 
 ---
 
@@ -73,11 +83,14 @@ Designed as a completely independent, clean, and open-source solution free of pr
 git clone https://github.com/Open-UI-Project/OpenUI-Phone.git
 cd OpenUI-Phone
 
-# Build Release APK
-gradle assembleDebug
+# Build Release APK (unsigned — sign it with your own key)
+./gradlew assembleRelease
+# → app/build/outputs/apk/release/app-release-unsigned.apk
 
----
-zipalign -v -p 4 app/build/outputs/apk/debug/app-debug.apk app-aligned.apk
+# Sign the release APK
+apksigner sign --ks release.jks \
+  --out OpenUI-Phone-v3.0.2.apk \
+  app/build/outputs/apk/release/app-release-unsigned.apk
 ```
 
 ---

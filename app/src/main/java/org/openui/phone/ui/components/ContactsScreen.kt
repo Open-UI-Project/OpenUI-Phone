@@ -6,7 +6,6 @@ import android.content.pm.PackageManager
 import android.provider.ContactsContract
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
@@ -18,8 +17,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -88,11 +85,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -134,6 +127,7 @@ fun ContactsScreen(
   onRefresh: () -> Unit,
   onOpenContactCard: (ContactItem) -> Unit = {},
   onCreateContact: () -> Unit = {},
+  onOpenSearch: () -> Unit = {},
   onRequestDefaultDialer: () -> Unit = {},
   modifier: Modifier = Modifier
 ) {
@@ -148,8 +142,6 @@ fun ContactsScreen(
   var currentView by remember { mutableStateOf(ContactsSubView.MAIN) }
   val backStack = remember { mutableStateListOf<ContactsSubView>() }
   var selectedGroupId by remember { mutableStateOf<Long?>(null) }
-  var searchQuery by remember { mutableStateOf("") }
-  var isSearchVisible by remember { mutableStateOf(false) }
   var expandedContactId by remember { mutableStateOf<Long?>(null) }
   var refreshTick by remember { mutableStateOf(0) }
 
@@ -239,13 +231,8 @@ fun ContactsScreen(
     trash = ContactTrashStore.load(context)
   }
 
-  BackHandler(enabled = isSearchVisible || currentView != ContactsSubView.MAIN) {
-    if (isSearchVisible) {
-      isSearchVisible = false
-      searchQuery = ""
-    } else {
-      goBack()
-    }
+  BackHandler(enabled = currentView != ContactsSubView.MAIN) {
+    goBack()
   }
 
   Column(
@@ -353,8 +340,6 @@ fun ContactsScreen(
       when (subView) {
         ContactsSubView.MAIN -> MainContactsView(
           contacts = uniqueContacts,
-          searchQuery = searchQuery,
-          isSearchVisible = isSearchVisible,
           expandedContactId = expandedContactId,
           cardBg = cardBg,
           iconCircleBg = iconCircleBg,
@@ -364,8 +349,7 @@ fun ContactsScreen(
           cardShape = cardShape,
           isM3E = isM3E,
           bottomContentPadding = bottomContentPadding,
-          onSearchQueryChange = { searchQuery = it },
-          onToggleSearch = { isSearchVisible = !isSearchVisible },
+          onOpenSearch = onOpenSearch,
           onRefresh = { refreshData() },
           onOpenSettings = { showSettingsDialog = true },
           onRequestDefaultDialer = onRequestDefaultDialer,
@@ -584,8 +568,6 @@ fun ContactsScreen(
 @Composable
 private fun MainContactsView(
   contacts: List<ContactItem>,
-  searchQuery: String,
-  isSearchVisible: Boolean,
   expandedContactId: Long?,
   cardBg: Color,
   iconCircleBg: Color,
@@ -595,8 +577,7 @@ private fun MainContactsView(
   cardShape: RoundedCornerShape,
   isM3E: Boolean,
   bottomContentPadding: Dp,
-  onSearchQueryChange: (String) -> Unit,
-  onToggleSearch: () -> Unit,
+  onOpenSearch: () -> Unit,
   onRefresh: () -> Unit,
   onOpenSettings: () -> Unit,
   onRequestDefaultDialer: () -> Unit,
@@ -620,19 +601,6 @@ private fun MainContactsView(
   var isMenuExpanded by remember { mutableStateOf(false) }
   var isStorageMenuExpanded by remember { mutableStateOf(false) }
 
-  val focusRequester = remember { FocusRequester() }
-  val keyboardController = LocalSoftwareKeyboardController.current
-  val focusManager = LocalFocusManager.current
-  LaunchedEffect(isSearchVisible) {
-    if (isSearchVisible) {
-      kotlinx.coroutines.delay(120)
-      focusRequester.requestFocus()
-    } else {
-      focusManager.clearFocus()
-      keyboardController?.hide()
-    }
-  }
-
   val storage by org.openui.phone.util.ContactsStorageStore.storage.collectAsState()
   val simAvailable = remember { org.openui.phone.util.SimContactsStore.isAvailable(context) }
   val simOperatorName = remember {
@@ -645,14 +613,8 @@ private fun MainContactsView(
     }
   }
 
-  val filteredContacts = remember(contacts, searchQuery) {
-    if (searchQuery.isBlank()) {
-      contacts.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
-    } else {
-      contacts.filter {
-        it.name.contains(searchQuery, ignoreCase = true) || it.number.contains(searchQuery)
-      }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
-    }
+  val filteredContacts = remember(contacts) {
+    contacts.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
   }
 
   val groupedContacts = remember(filteredContacts) {
@@ -762,7 +724,7 @@ private fun MainContactsView(
         )
       }
 
-      IconButton(onClick = onToggleSearch) {
+      IconButton(onClick = onOpenSearch, modifier = Modifier.testTag("contacts_search_button")) {
         Icon(
           imageVector = Icons.Rounded.Search,
           contentDescription = stringResource(R.string.search),
@@ -839,142 +801,99 @@ private fun MainContactsView(
       }
     }
 
-    AnimatedVisibility(
-      visible = isSearchVisible || searchQuery.isNotEmpty(),
-      enter = expandVertically(
-        animationSpec = spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow),
-        expandFrom = Alignment.Top
-      ) + fadeIn(animationSpec = tween(180)),
-      exit = shrinkVertically(
-        animationSpec = spring(dampingRatio = 1f, stiffness = Spring.StiffnessMediumLow),
-        shrinkTowards = Alignment.Top
-      ) + fadeOut(animationSpec = tween(120))
-    ) {
-      OutlinedTextField(
-        value = searchQuery,
-        onValueChange = onSearchQueryChange,
-        placeholder = { Text(stringResource(R.string.search_contacts), color = textMuted, fontSize = 14.sp) },
-        leadingIcon = {
-          Icon(imageVector = Icons.Rounded.Search, contentDescription = null, tint = textMuted)
-        },
-        trailingIcon = {
-          if (searchQuery.isNotEmpty()) {
-            IconButton(onClick = { onSearchQueryChange("") }) {
-              Icon(imageVector = Icons.Rounded.Close, contentDescription = null, tint = textMuted, modifier = Modifier.size(18.dp))
-            }
-          }
-        },
-        modifier = Modifier
-          .fillMaxWidth()
-          .padding(bottom = 12.dp)
-          .focusRequester(focusRequester)
-          .testTag("contacts_search_input"),
-        shape = RoundedCornerShape(16.dp),
-        colors = OutlinedTextFieldDefaults.colors(
-          focusedContainerColor = cardBg,
-          unfocusedContainerColor = cardBg,
-          focusedBorderColor = MaterialTheme.colorScheme.primary,
-          unfocusedBorderColor = Color.Transparent
-        ),
-        singleLine = true
-      )
-    }
-
     LazyColumn(
       modifier = Modifier.fillMaxSize(),
       verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-      if (searchQuery.isBlank()) {
-        item(key = "tile_favorites") {
-          Row(
+      item(key = "tile_favorites") {
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .clip(cardShape)
+            .background(cardBg)
+            .clickable(onClick = onNavigateFavorites)
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .testTag("contacts_tile_favorites"),
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          Box(
             modifier = Modifier
-              .fillMaxWidth()
-              .clip(cardShape)
-              .background(cardBg)
-              .clickable(onClick = onNavigateFavorites)
-              .padding(horizontal = 16.dp, vertical = 14.dp)
-              .testTag("contacts_tile_favorites"),
-            verticalAlignment = Alignment.CenterVertically
+              .size(40.dp)
+              .clip(tileShape)
+              .background(Color(0xFFFFB800)),
+            contentAlignment = Alignment.Center
           ) {
-            Box(
-              modifier = Modifier
-                .size(40.dp)
-                .clip(tileShape)
-                .background(Color(0xFFFFB800)),
-              contentAlignment = Alignment.Center
-            ) {
-              Icon(
-                imageVector = Icons.Rounded.Star,
-                contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier.size(22.dp)
-              )
-            }
-
-            Spacer(modifier = Modifier.width(14.dp))
-
-            Column(modifier = Modifier.weight(1f)) {
-              Text(
-                text = "Избранные контакты",
-                color = MaterialTheme.colorScheme.onBackground,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.SemiBold
-              )
-            }
-
             Icon(
-              imageVector = Icons.Rounded.ChevronRight,
+              imageVector = Icons.Rounded.Star,
               contentDescription = null,
-              tint = textMuted,
-              modifier = Modifier.size(20.dp)
+              tint = Color.White,
+              modifier = Modifier.size(22.dp)
             )
           }
+
+          Spacer(modifier = Modifier.width(14.dp))
+
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = "Избранные контакты",
+              color = MaterialTheme.colorScheme.onBackground,
+              fontSize = 16.sp,
+              fontWeight = FontWeight.SemiBold
+            )
+          }
+
+          Icon(
+            imageVector = Icons.Rounded.ChevronRight,
+            contentDescription = null,
+            tint = textMuted,
+            modifier = Modifier.size(20.dp)
+          )
         }
+      }
 
-        item(key = "tile_groups") {
-          Row(
+      item(key = "tile_groups") {
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .clip(cardShape)
+            .background(cardBg)
+            .clickable(onClick = onNavigateGroups)
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .testTag("contacts_tile_groups"),
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          Box(
             modifier = Modifier
-              .fillMaxWidth()
-              .clip(cardShape)
-              .background(cardBg)
-              .clickable(onClick = onNavigateGroups)
-              .padding(horizontal = 16.dp, vertical = 14.dp)
-              .testTag("contacts_tile_groups"),
-            verticalAlignment = Alignment.CenterVertically
+              .size(40.dp)
+              .clip(tileShape)
+              .background(iconCircleBg),
+            contentAlignment = Alignment.Center
           ) {
-            Box(
-              modifier = Modifier
-                .size(40.dp)
-                .clip(tileShape)
-                .background(iconCircleBg),
-              contentAlignment = Alignment.Center
-            ) {
-              Icon(
-                imageVector = Icons.Rounded.Group,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(22.dp)
-              )
-            }
-
-            Spacer(modifier = Modifier.width(14.dp))
-
-            Column(modifier = Modifier.weight(1f)) {
-              Text(
-                text = "Группы контактов",
-                color = MaterialTheme.colorScheme.onBackground,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.SemiBold
-              )
-            }
-
             Icon(
-              imageVector = Icons.Rounded.ChevronRight,
+              imageVector = Icons.Rounded.Group,
               contentDescription = null,
-              tint = textMuted,
-              modifier = Modifier.size(20.dp)
+              tint = MaterialTheme.colorScheme.primary,
+              modifier = Modifier.size(22.dp)
             )
           }
+
+          Spacer(modifier = Modifier.width(14.dp))
+
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = "Группы контактов",
+              color = MaterialTheme.colorScheme.onBackground,
+              fontSize = 16.sp,
+              fontWeight = FontWeight.SemiBold
+            )
+          }
+
+          Icon(
+            imageVector = Icons.Rounded.ChevronRight,
+            contentDescription = null,
+            tint = textMuted,
+            modifier = Modifier.size(20.dp)
+          )
         }
       }
 
@@ -1001,11 +920,7 @@ private fun MainContactsView(
               )
               Spacer(modifier = Modifier.height(6.dp))
               Text(
-                text = if (searchQuery.isBlank()) {
-                  stringResource(R.string.no_contacts_sub)
-                } else {
-                  stringResource(R.string.no_results)
-                },
+                text = stringResource(R.string.no_contacts_sub),
                 fontSize = 13.sp,
                 color = textMuted,
                 textAlign = TextAlign.Center

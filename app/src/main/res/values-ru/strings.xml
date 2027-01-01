@@ -9,6 +9,8 @@
     <string name="search">Поиск</string>
     <string name="search_contacts">Поиск контактов...</string>
     <string name="search_recents">Поиск вызовов...</string>
+    <string name="search_everything">Поиск по контактам и вызовам…</string>
+    <string name="recent_contacts">Недавние контакты</string>
     <string name="favorites">Избранное</string>
     <string name="add_favorites_prompt">Добавьте избранные контакты</string>
     <string name="all_contacts">Все контакты</string>
@@ -61,7 +63,7 @@
     <string name="no_tracking">Без слежки</string>
     <string name="community">Сообщество</string>
     <string name="github_project">GitHub проекта</string>
-    <string name="version_badge">v3.0.0 • Open Source</string>
+    <string name="version_badge">v3.0.2 • Open Source</string>
 
     <!-- Toasts & System -->
     <string name="app_already_default">Приложение уже выбрано по умолчанию</string>

@@ -9,6 +9,8 @@
     <string name="search">Search</string>
     <string name="search_contacts">Search contacts...</string>
     <string name="search_recents">Search call history...</string>
+    <string name="search_everything">Search contacts and call history…</string>
+    <string name="recent_contacts">Recent contacts</string>
     <string name="favorites">Favorites</string>
     <string name="add_favorites_prompt">Add favorite contacts</string>
     <string name="all_contacts">All Contacts</string>
@@ -61,7 +63,7 @@
     <string name="no_tracking">No tracking</string>
     <string name="community">Community</string>
     <string name="github_project">Project GitHub</string>
-    <string name="version_badge">v3.0.0 • Open Source</string>
+    <string name="version_badge">v3.0.2 • Open Source</string>
 
     <!-- Toasts & System -->
     <string name="app_already_default">App is already the default dialer</string>

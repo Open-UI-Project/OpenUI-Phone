@@ -126,6 +126,8 @@ fun DialerScreen(
   var isMenuExpanded by remember { mutableStateOf(false) }
   var showAboutDialog by remember { mutableStateOf(false) }
   var showSettingsDialog by remember { mutableStateOf(false) }
+  // Full screen search (opened from the magnifier of any tab).
+  var showSearch by remember { mutableStateOf(false) }
   // True while calls are selected in Recents: the bottom navigation hides and
   // the delete/cancel pill of the Recents screen takes its place.
   var recentsSelectionActive by remember { mutableStateOf(false) }
@@ -139,13 +141,15 @@ fun DialerScreen(
   val isLocked = keyguardManager?.isKeyguardLocked == true
   val isIncomingRinging = activeCallState?.state == android.telecom.Call.STATE_RINGING
 
-  val isBackHandlerEnabled = showSettingsDialog || showAboutDialog || isMenuExpanded || (selectedTab == DialerTab.DIALPAD && rawNumber.isNotEmpty()) || selectedTab != DialerTab.RECENTS
+  val isBackHandlerEnabled = showSettingsDialog || showAboutDialog || isMenuExpanded || showSearch ||
+    (selectedTab == DialerTab.DIALPAD && rawNumber.isNotEmpty()) || selectedTab != DialerTab.RECENTS
 
   BackHandler(enabled = isBackHandlerEnabled) {
     when {
       showSettingsDialog -> showSettingsDialog = false
       showAboutDialog -> showAboutDialog = false
       isMenuExpanded -> isMenuExpanded = false
+      showSearch -> showSearch = false
       selectedTab == DialerTab.DIALPAD && rawNumber.isNotEmpty() -> viewModel.clearNumber()
       else -> {
         val handled = viewModel.navigateBack()
@@ -189,6 +193,23 @@ fun DialerScreen(
 
   BackHandler(enabled = contactCard != null) {
     contactCard = null
+  }
+
+  // Opens the contact card of a call log entry. SIM / eSIM contacts are not in
+  // ContactsProvider, so findContactForNumber() would return null and the call
+  // would open as "unknown number": resolve it against the loaded list first.
+  val openCallDetails: (org.openui.phone.model.RecentCall) -> Unit = { call ->
+    val known = contacts.firstOrNull { contact ->
+      org.openui.phone.util.PhoneNumbers.matches(contact.number, call.number)
+    }
+    contactCard = if (known != null) {
+      org.openui.phone.ui.components.ContactCardTarget.View(known)
+    } else {
+      org.openui.phone.ui.components.ContactCardTarget.Unknown(
+        number = call.number,
+        callLogId = call.id
+      )
+    }
   }
 
   // Bottom UI (floating island or Material 3 navigation bar) is measured so that
@@ -261,7 +282,7 @@ fun DialerScreen(
                 }
               }
 
-              IconButton(onClick = { viewModel.selectTab(DialerTab.CONTACTS) }) {
+              IconButton(onClick = { showSearch = true }) {
                 Icon(
                   imageVector = Icons.Rounded.Search,
                   contentDescription = stringResource(R.string.search_contacts),
@@ -370,23 +391,8 @@ fun DialerScreen(
               onOpenContactCard = { contact ->
                 contactCard = org.openui.phone.ui.components.ContactCardTarget.View(contact)
               },
-              onOpenUnknownCall = { call ->
-                // SIM / eSIM contacts are not in ContactsProvider, so
-                // findContactForNumber() returns null and the call would open as
-                // "unknown number" (empty editor, no name/photo). Resolve it
-                // against the already loaded contact list first.
-                val known = contacts.firstOrNull { contact ->
-                  org.openui.phone.util.PhoneNumbers.matches(contact.number, call.number)
-                }
-                contactCard = if (known != null) {
-                  org.openui.phone.ui.components.ContactCardTarget.View(known)
-                } else {
-                  org.openui.phone.ui.components.ContactCardTarget.Unknown(
-                    number = call.number,
-                    callLogId = call.id
-                  )
-                }
-              }
+              onOpenUnknownCall = openCallDetails,
+              onOpenSearch = { showSearch = true }
             )
           }
           DialerTab.CONTACTS -> {
@@ -410,6 +416,7 @@ fun DialerScreen(
               onCreateContact = {
                 contactCard = org.openui.phone.ui.components.ContactCardTarget.Edit(contact = null)
               },
+              onOpenSearch = { showSearch = true },
               onRequestDefaultDialer = onRequestDefaultDialer
             )
           }
@@ -428,6 +435,31 @@ fun DialerScreen(
         onTabSelected = { tab -> viewModel.selectTab(tab) },
         modifier = Modifier
           .onSizeChanged { navigationBarHeightPx = it.height }
+      )
+    }
+
+    // Full screen search: opens above the tabs and the navigation bar with the
+    // keyboard already up.
+    AnimatedVisibility(
+      visible = showSearch,
+      enter = fadeIn(animationSpec = tween(180)) + slideInVertically(animationSpec = tween(200)) { it / 16 },
+      exit = fadeOut(animationSpec = tween(140)) + slideOutVertically(animationSpec = tween(180)) { it / 16 }
+    ) {
+      org.openui.phone.ui.components.SearchScreen(
+        contacts = contacts,
+        recents = recents,
+        bottomContentPadding = bottomUiPadding,
+        // While a contact card is open above the search screen, Back must close
+        // the card first.
+        backHandlerEnabled = contactCard == null,
+        onDismiss = { showSearch = false },
+        onCall = { number, name, photoUri ->
+          viewModel.initiateCall(number = number, name = name, photoUri = photoUri, context = context)
+        },
+        onOpenContactCard = { contact ->
+          contactCard = org.openui.phone.ui.components.ContactCardTarget.View(contact)
+        },
+        onOpenUnknownCall = openCallDetails
       )
     }
     }

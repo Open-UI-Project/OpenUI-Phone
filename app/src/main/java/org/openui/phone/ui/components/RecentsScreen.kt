@@ -73,8 +73,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -135,6 +133,7 @@ fun RecentsScreen(
   onRequestDefaultDialer: () -> Unit = {},
   onOpenContactCard: (ContactItem) -> Unit = {},
   onOpenUnknownCall: (RecentCall) -> Unit = {},
+  onOpenSearch: () -> Unit = {},
 
   onSelectionModeChange: (Boolean) -> Unit = {},
   modifier: Modifier = Modifier
@@ -142,8 +141,6 @@ fun RecentsScreen(
   val context = LocalContext.current
   val isDark = isSystemInDarkTheme()
   var expandedCallId by remember { mutableStateOf<Long?>(null) }
-  var searchQuery by remember { mutableStateOf("") }
-  var isSearchVisible by remember { mutableStateOf(false) }
   var isMenuExpanded by remember { mutableStateOf(false) }
   var isSortMenuExpanded by remember { mutableStateOf(false) }
   var sortMode by remember { mutableStateOf(RecentsSort.NEWEST) }
@@ -163,20 +160,12 @@ fun RecentsScreen(
     ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALL_LOG) == PackageManager.PERMISSION_GRANTED
   }
 
-  val filteredRecents = remember(recents, searchQuery, sortMode) {
-    val searched = if (searchQuery.isBlank()) {
-      recents
-    } else {
-      recents.filter {
-        it.displayName.contains(searchQuery, ignoreCase = true) ||
-          it.number.contains(searchQuery)
-      }
-    }
+  val filteredRecents = remember(recents, sortMode) {
     when (sortMode) {
-      RecentsSort.NEWEST -> searched
-      RecentsSort.OLDEST -> searched.reversed()
-      RecentsSort.BY_NAME -> searched.sortedBy { it.displayName.lowercase() }
-      RecentsSort.MISSED -> searched.filter { it.isMissed }
+      RecentsSort.NEWEST -> recents
+      RecentsSort.OLDEST -> recents.reversed()
+      RecentsSort.BY_NAME -> recents.sortedBy { it.displayName.lowercase() }
+      RecentsSort.MISSED -> recents.filter { it.isMissed }
     }
   }
 
@@ -228,14 +217,8 @@ fun RecentsScreen(
   val dividerColor = if (isM3E) MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f) else if (isDark) Color(0xFF26262C) else Color(0xFFE5E5EA)
   val textMuted = if (isM3E) MaterialTheme.colorScheme.onSurfaceVariant else if (isDark) Color(0xFF8E8E93) else Color(0xFF6E6E73)
 
-  BackHandler(enabled = selectionMode || isSearchVisible) {
-    when {
-      selectionMode -> clearSelection()
-      else -> {
-        isSearchVisible = false
-        searchQuery = ""
-      }
-    }
+  BackHandler(enabled = selectionMode) {
+    clearSelection()
   }
 
   if (showSettingsDialog) {
@@ -353,7 +336,10 @@ fun RecentsScreen(
           }
         }
 
-        IconButton(onClick = { isSearchVisible = !isSearchVisible }) {
+        IconButton(
+          onClick = onOpenSearch,
+          modifier = Modifier.testTag("recents_search_button")
+        ) {
           Icon(
             imageVector = Icons.Rounded.Search,
             contentDescription = stringResource(R.string.search),
@@ -417,45 +403,6 @@ fun RecentsScreen(
       )
     }
 
-    AnimatedVisibility(
-      visible = isSearchVisible || searchQuery.isNotEmpty(),
-      enter = fadeIn(),
-      exit = fadeOut()
-    ) {
-      OutlinedTextField(
-        value = searchQuery,
-        onValueChange = { searchQuery = it },
-        placeholder = { Text(stringResource(R.string.search_recents), color = textMuted, fontSize = 14.sp) },
-        leadingIcon = {
-          Icon(
-            imageVector = Icons.Rounded.Search,
-            contentDescription = stringResource(R.string.search),
-            tint = textMuted
-          )
-        },
-        trailingIcon = {
-          if (searchQuery.isNotEmpty()) {
-            IconButton(onClick = { searchQuery = "" }) {
-              Icon(imageVector = Icons.Rounded.Close, contentDescription = stringResource(R.string.clear), tint = textMuted)
-            }
-          }
-        },
-        singleLine = true,
-        shape = RoundedCornerShape(20.dp),
-        colors = OutlinedTextFieldDefaults.colors(
-          focusedBorderColor = DialerGreen,
-          unfocusedBorderColor = Color.Transparent,
-          focusedContainerColor = cardBg,
-          unfocusedContainerColor = cardBg,
-          focusedTextColor = MaterialTheme.colorScheme.onBackground,
-          unfocusedTextColor = MaterialTheme.colorScheme.onBackground
-        ),
-        modifier = Modifier
-          .fillMaxWidth()
-          .padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
-      )
-    }
-
     when {
       !hasCallLogPermission -> {
         PermissionRequestState(
@@ -467,7 +414,7 @@ fun RecentsScreen(
       }
       filteredRecents.isEmpty() -> {
         EmptyRecentsState(
-          isSearchActive = searchQuery.isNotBlank(),
+          isSearchActive = false,
           onRefresh = onRefresh,
           modifier = Modifier
             .fillMaxWidth()
